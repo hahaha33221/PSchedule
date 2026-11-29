@@ -5975,7 +5975,7 @@
     ];
   }
   // 봉사자 프로젝트 관리는 묶음별: 묵주 / 손십자가
-  const ledgerKind = (l) => (/십자가/.test(l.name) ? "cross" : "thread"); // 입출고 대장: 묵주십자가 · 실타래
+  const ledgerKind = (l) => (/자른실/.test(l.name) ? "cut" : /십자가/.test(l.name) ? "cross" : "thread"); // 입출고 대장: 자른실 · 묵주십자가 · 실타래
   const VOL_GROUPS = [{ key: "rosary", name: "묵주" }, { key: "cross", name: "손십자가", only: "recovery" }]; // only: 이 화면만 둠 (손십자가는 제품 관리만)
   async function volGroupPage(g, view, opts = {}) {
     if (g.key === "rosary") await loadRosaryWbs();
@@ -6005,7 +6005,7 @@
         if (ref) state.openRef = null;
         // 새 메뉴(nav3): '실타래'·'묵주십자가'를 따로 누르면 그 대장만 (이름에 '십자가'가 있으면 십자가 대장). 맞는 대장이 없으면 모두
         const mine = opts.ledger ? ledgers.filter((l) => ledgerKind(l) === opts.ledger) : ledgers;
-        return [...head(view === "in" ? "입고" : "출고"), volMovesPage(view, mine.length ? mine : ledgers, { cut: view === "out" && g.key === "rosary" && !opts.ledger ? visits : null, ...(ref ? { ledgerId: ref.ledgerId, editId: ref.id } : {}) })];
+        return [...head(view === "in" ? "입고" : "출고"), volMovesPage(view, mine.length ? mine : ledgers, { n3: !!opts.ledger, cut: view === "out" && g.key === "rosary" && !opts.ledger ? visits : null, ...(ref ? { ledgerId: ref.ledgerId, editId: ref.id } : {}) })];
       }
       const moves = volMoveCard(view, ledgers, await volLedgerDetails(ledgers));
       // 묵주 출고: 1) 실타래(창고) 입출고와 2) 자른실(제작 수도회) 출고를 나눠서
@@ -6314,6 +6314,8 @@
       return (typeof x === "string" ? x.localeCompare(y, "ko") : x - y) * st.dir || a.date.localeCompare(b.date);
     });
   };
+  // 재료 출고 기록(새 메뉴)으로 더해진 몫: 손으로 또 더하지 않게 칸 옆에 보임
+  const movesNote = (n) => (n ? h("small", { class: "vol-visits__moves", title: "새 메뉴의 재료 출고 기록으로 저절로 더해진 수량이에요. 같은 물량을 여기서 또 더하지 마세요.", text: `출고 기록 ${fmtN(n)}` }) : null);
   function volVisits(visits, heading) {
     const box = h("section", { class: "card vol__card vol-visits" });
     let inputOpen = false; // 고친 뒤 다시 그려도 '수량 입력'이 펼친 채로
@@ -6351,7 +6353,7 @@
             Object.assign(v, r.schedule); toast(`${label}을 저장했어요.`); redraw();
           } catch (ex) { toast(ex.message); input.value = v[key] ?? ""; }
         });
-        return h("td", { class: "num" }, [input, by ? h("small", { class: "vol-visits__by muted", title: at || "", text: by }) : null]);
+        return h("td", { class: "num" }, [input, by ? h("small", { class: "vol-visits__by muted", title: at || "", text: by }) : null, movesNote(key === "threadQty" ? v.threadMoves : key === "crossQty" ? v.crossMoves : 0)]);
       };
       const shown = visits.filter(hit);
       const row = (v, i) => h("tr", { class: v.date < today() ? "is-past" : null, "data-ref": `req:${v.id}` }, [
@@ -6386,8 +6388,8 @@
             h("td", {}, [h("span", { text: orgOf(v) }), v.place ? h("small", { class: "muted", text: ` · ${v.place}` }) : null, ...orgTags(v)]),
             h("td", { class: "nowrap", text: shortDate(v.date) }),
             v.sumNote ? noteQtyCell(v) : h("td", { class: "num", text: v.qty != null ? fmtN(v.qty) : "-" }),
-            h("td", { class: "num", text: v.threadQty != null ? fmtN(v.threadQty) : "-" }),
-            h("td", { class: "num", text: v.crossQty != null ? fmtN(v.crossQty) : "-" }),
+            h("td", { class: "num" }, [v.threadQty != null ? fmtN(v.threadQty) : "-", movesNote(v.threadMoves)]),
+            h("td", { class: "num" }, [v.crossQty != null ? fmtN(v.crossQty) : "-", movesNote(v.crossMoves)]),
             cell(moreThread(v)), cell(moreCross(v))
           ]))),
           // 합계: 지금 보이는 곳(검색 반영) 기준. 추가 전달은 더 보낼 양(+)만 더함
@@ -6509,6 +6511,66 @@
   const vmDay = (s) => (/^\d{4}-\d{2}-\d{2}$/.test(String(s || "")) ? volDay(s) : String(s || "-"));
   const VM_PAGE = 10, VM_PHOTO_MAX = 4;
   // type: "in"|"out". opts: ledgerId(처음 고를 대장) · data(미리 받은 대장) · editId(바로 고칠 기록) · openNew(바로 적기) · cut(묵주 자른실 출고 일정) · switchable(입고·출고 전환) · isCurrent
+  // 새 메뉴 재료 출고의 출고처 글자
+  const destText = (m) => m.dest === "monastery" ? `→ ${m.destMonastery || "수도원"}${m.schedule ? ` (${m.schedule.slice(0, 10)} 교육)` : ""}` : m.dest === "cut" ? "→ 내부 실커팅" : m.dest === "team" ? `→ 팀 봉사자 ${m.destName}`.trim() : m.dest === "ext" ? `→ 외부 ${m.destName}`.trim() : "외부 (예전 기록)";
+  const schedColOf = (l) => (/자른실/.test(l.name) ? "threadQty" : /십자가/.test(l.name) ? "crossQty" : null);
+  // 출고처 · 수도원과 교육 · 받는 사람 · 택배 칸 (새 메뉴 출고 입력 판). 값은 get() 으로
+  function destFields(m, l, dateOf) {
+    const box = h("section", { class: "vm-extra vm-extra--open vm-dest" }, [h("h3", { class: "vm-extra__title", text: "출고처 · 택배" }), loading()]);
+    let d = null;
+    const col = schedColOf(l), thread = !col;
+    const destSel = opsSel([["monastery", "수도원"], ...(thread ? [["cut", "내부 실커팅 (자른실 작업 대기로)"]] : []), ["team", "팀 봉사자"], ["ext", "외부"]], m?.dest || "", m && !m.dest ? "외부 (예전 기록)" : "출고처 고르기");
+    const monSel = h("select", { "aria-label": "받는 수도원" }), schSel = h("select", { "aria-label": "교육" });
+    const who = h("input", { maxlength: "80", value: m?.dest === "team" && m?.destUserId ? "" : m?.destName || "" });
+    const teamSel = h("select", { "aria-label": "받는 팀 봉사자" }); // 계정 목록 (이름만), 없으면 '직접 적기'
+    const carrier = h("input", { maxlength: "40", value: m?.shipment?.carrier || "", placeholder: "예: 우체국" }), tracking = h("input", { maxlength: "60", value: m?.shipment?.trackingNo || "", inputmode: "numeric" });
+    const withBox = h("div"), info = h("p", { class: "muted small vm-dest__info" });
+    let withId = null;
+    const fMon = field("받는 수도원", monSel), fSch = field("교육", schSel), fWho = field("받는 사람·곳", who), fTeam = field("받는 팀 봉사자", teamSel), fParcel = h("div", { class: "row2" }, [field("택배사 (선택)", carrier), field("송장 번호 (선택)", tracking)]);
+    const sched = () => (d?.monasteries.find((x) => String(x.id) === monSel.value)?.schedules || []);
+    const sync = () => {
+      const v = destSel.value;
+      fMon.hidden = fSch.hidden = v !== "monastery"; fTeam.hidden = v !== "team"; fWho.hidden = !(v === "ext" || (v === "team" && teamSel.value === "other")); fParcel.hidden = v === "cut" || !v;
+      fWho.querySelector(".field__label").textContent = v === "team" ? "이름 (직접 적기)" : "받는 곳 (선택)";
+      const list = sched();
+      if (v === "monastery") {
+        const keep = schSel.value;
+        schSel.replaceChildren(h("option", { value: "", text: list.length ? (col && list.length > 1 ? "교육 고르기" : "교육 (선택)") : "이 수도원의 교육이 없어요" }), ...list.map((x) => h("option", { value: String(x.id), text: `${x.date} · 요청 ${x.qty == null ? "-" : fmtN(x.qty)}${col ? ` · 보낸 ${fmtN(x[col] || 0)}` : ""}` })));
+        schSel.value = list.some((x) => String(x.id) === keep) ? keep : list.length === 1 ? String(list[0].id) : "";
+        const s2 = list.find((x) => String(x.id) === schSel.value);
+        info.textContent = s2 && col ? `신청 ${s2.qty == null ? "-" : fmtN(s2.qty)} · 이미 보낸 ${fmtN(s2[col] || 0)}${m?.scheduleId === s2.id ? " (이 기록 포함)" : ""} · 더 보낼 ${s2.qty == null ? "-" : fmtN(Math.max(0, s2.qty - (s2[col] || 0)))}. 저장하면 이 교육의 ${col === "crossQty" ? "십자가" : "실"} 출고에 더해져요.` : "";
+      } else info.textContent = v === "cut" ? "내부에서 자를 실타래예요. '자른실 › 작업 대기'로 잡혀요." : "";
+      // 같이 보냄: 같은 날 같은 수도원으로 다른 재료를 택배로 보낸 기록
+      const date = dateOf();
+      const mates = v === "monastery" && d ? d.parcels.filter((x) => x.ledgerId !== l.id && String(x.monasteryId) === monSel.value && x.date === date && x.moveId !== m?.id) : [];
+      if (withId && !mates.some((x) => x.moveId === withId)) withId = null;
+      withBox.replaceChildren(...mates.slice(0, 3).map((x) => { const c = h("input", { type: "checkbox", checked: withId === x.moveId, onchange: (e) => { withId = e.target.checked ? x.moveId : null; fParcel.hidden = !!withId; sync2(); } }); return h("label", { class: "check" }, [c, h("span", { text: `${x.ledger} 택배와 같이 보냈어요 (${[x.carrier, x.trackingNo].filter(Boolean).join(" ") || x.date})` })]); }));
+      sync2();
+    };
+    const sync2 = () => { fParcel.hidden = !!withId || destSel.value === "cut" || !destSel.value; };
+    destSel.addEventListener("change", sync); monSel.addEventListener("change", sync); schSel.addEventListener("change", sync); teamSel.addEventListener("change", sync);
+    api("/volunteer/dest-options").then((r) => {
+      d = r;
+      monSel.replaceChildren(h("option", { value: "", text: "수도원 고르기" }), ...r.monasteries.map((x) => h("option", { value: String(x.id), text: x.name })));
+      monSel.value = m?.destMonasteryId ? String(m.destMonasteryId) : "";
+      teamSel.replaceChildren(h("option", { value: "", text: "팀 봉사자 고르기" }), ...r.team.map((x) => h("option", { value: String(x.id), text: x.name })), h("option", { value: "other", text: "목록에 없음 (직접 적기)" }));
+      teamSel.value = m?.destUserId && r.team.some((x) => x.id === m.destUserId) ? String(m.destUserId) : m?.dest === "team" && m?.destName ? "other" : "";
+      if (m?.scheduleId) { sync(); schSel.value = String(m.scheduleId); }
+      box.replaceChildren(box.firstChild, field("출고처", destSel), fMon, fSch, info, fTeam, fWho, withBox, fParcel);
+      sync();
+    }).catch((e) => box.replaceChildren(box.firstChild, failed(e)));
+    return { el: box, sync: () => { if (d) sync(); }, get: () => {
+      if (!d) throw new Error("출고처 목록을 아직 못 불러왔어요. 잠시 뒤 다시 눌러 주세요.");
+      const v = destSel.value;
+      if (!v && !(m && !m.dest)) throw new Error("출고처를 골라 주세요.");
+      if (v === "monastery" && !monSel.value) throw new Error("받는 수도원을 골라 주세요.");
+      if (v === "monastery" && col && sched().length > 1 && !schSel.value) throw new Error("어느 교육에 보낸 것인지 골라 주세요.");
+      if (v === "team" && !(/^\d+$/.test(teamSel.value) || (teamSel.value === "other" && who.value.trim()))) throw new Error("받는 팀 봉사자를 고르거나 이름을 적어 주세요.");
+      if (!v) return {};
+      return { dest: v, destMonasteryId: v === "monastery" ? monSel.value : "", scheduleId: v === "monastery" ? schSel.value : "", destUserId: v === "team" && /^\d+$/.test(teamSel.value) ? teamSel.value : "", destName: v === "ext" || (v === "team" && teamSel.value === "other") ? who.value : "",
+        ...(withId ? { withMoveId: withId } : { parcel: v === "cut" ? {} : { carrier: carrier.value, trackingNo: tracking.value } }) };
+    } };
+  }
   function volMovesPage(type, ledgers, opts = {}) {
     const box = h("div", { class: "vm" });
     let lid = opts.ledgerId && ledgers.some((l) => l.id === opts.ledgerId) ? opts.ledgerId : Number(store.get("ps.vmLedger", 0));
@@ -6517,6 +6579,8 @@
     const label = () => (type === "in" ? "입고" : "출고");
     const sumType = (t, oid) => (data?.moves || []).filter((m) => m.type === t).reduce((n, m) => n + (oid ? Number(m.qty[oid]) || 0 : vmSum(m)), 0);
     const leftOf = (oid) => sumType("in", oid) - sumType("out", oid);
+    // 새 메뉴: 묵주십자가 대장의 '손십자가' 품목은 완제품 재고가 잘못 들어간 것이라(기록 0건) 재료 화면에서 뺌. 기록이 생기면 다시 보임
+    const vmOpts = () => (data?.options || []).filter((o) => !(opts.n3 && /십자가/.test(data.ledger.name) && o.name === "손십자가" && !(data.moves || []).some((m) => Number(m.qty[o.id]))));
     const load = async () => { try { data = lid ? await api(`/volunteer/stock/${lid}`) : null; } catch (e) { if (e.status !== 401) box.replaceChildren(failed(e)); throw e; } };
     const apply = (r) => { data = r; draw(); };
     const tabs = (list, cur, pick) => h("div", { class: "vm-seg", role: "tablist" }, list.map(([k, t]) => h("button", { type: "button", role: "tab", "aria-selected": String(k === cur), text: t, onclick: () => pick(k) })));
@@ -6540,9 +6604,10 @@
         kids.push(h("label", { class: "vm-pick" }, [h("span", { class: "muted small", text: "대장" }), sel]));
       }
       if (!data) { kids.push(loading()); return box.replaceChildren(...kids); }
-      const { ledger: l, options, moves } = data;
+      const { ledger: l, moves } = data, options = vmOpts();
       const unit = l.unit;
-      const list = moves.filter((m) => m.type === type).sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1));
+      const isYmd = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || "")); // '2026-10월 이전'처럼 날짜가 아닌 글자는 맨 아래에 그대로
+      const list = moves.filter((m) => m.type === type).sort((a, b) => (isYmd(a.date) !== isYmd(b.date) ? (isYmd(a.date) ? -1 : 1) : a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1));
       const month = today().slice(0, 7);
       const stock = sumType("in") - sumType("out");
       const stat = (t, n, warn) => h("div", { class: "vm-stat" + (warn ? " is-warn" : "") }, [h("span", { text: t }), h("strong", { text: fmtN(n) }), h("small", { text: unit })]);
@@ -6559,6 +6624,9 @@
       const card = (m) => {
         const parts = options.filter((o) => Number(m.qty[o.id])).map((o) => `${o.name} ${fmtN(m.qty[o.id])}`).join(" · ");
         const tags = [
+          type === "out" && opts.n3 ? h("span", { class: "vm-tag vm-tag--dest", text: destText(m) }) : null,
+          opts.n3 && m.enteredBy ? h("span", { class: "vm-tag", text: `입력 ${m.enteredBy}` }) : null,
+          type === "out" && opts.n3 && m.shipment ? h("span", { class: "vm-tag", text: `택배 ${[m.shipment.carrier, m.shipment.trackingNo].filter(Boolean).join(" ") || "있음"}` }) : null,
           type === "out" && m.handler ? h("span", { class: "vm-tag", text: `전달 ${m.handler}` }) : null,
           m.refType ? h("span", { class: "vm-tag", text: REF_LABEL[m.refType] || "연결된 기록" }) : null,
           m.mine ? h("span", { class: "vm-tag is-mine", text: "내 기록" }) : null,
@@ -6566,16 +6634,16 @@
           m.inspectBad ? h("span", { class: "vm-tag is-bad", text: `불량 ${fmtN(m.inspectBad)}` }) : null,
           m.issue ? h("span", { class: "vm-tag is-bad", text: "이슈 있음" }) : null
         ].filter(Boolean);
-        return h("li", {}, h("button", { type: "button", class: "vm-card" + (m.id === flash ? " is-new" : ""), "aria-label": `${vmDay(m.date)} ${label()} ${fmtN(vmSum(m))}${unit} 고치기`, onclick: () => sheet(m) }, [
+        return h("li", {}, h("button", { type: "button", class: "vm-card" + (m.id === flash ? " is-new" : ""), "aria-label": `${vmDay(m.date)} ${label()} ${fmtN(vmSum(m))}${unit} 고치기`, onclick: () => (opts.onRef && m.refType && opts.onRef(m) !== false ? null : sheet(m)) }, [
           h("span", { class: "vm-card__top" }, [h("strong", { class: "vm-card__date", text: vmDay(m.date) }), h("strong", { class: "vm-card__qty", text: `${fmtN(vmSum(m))} ${unit}` })]),
           parts ? h("span", { class: "vm-card__parts small", text: parts }) : null,
           tags.length ? h("span", { class: "vm-card__tags" }, tags) : null,
-          m.note ? h("span", { class: "vm-card__note small", text: m.note }) : null,
+          m.note || (opts.n3 && m.issue) ? h("span", { class: "vm-card__note small", text: [m.note, opts.n3 && m.issue ? `이슈: ${m.issue}` : ""].filter(Boolean).join(" · ") }) : null,
         ]));
       };
       kids.push(h("section", { class: "vm-records" }, [
         h("div", { class: "vm-head" }, [h("h2", { text: `${label()} 기록 ${list.length}건` }),
-          h("button", { class: `btn btn--primary vm-add vm-add--${type}`, type: "button", onclick: () => sheet(null) }, [icon("plus"), `${label()} 적기`])]),
+          h("button", { class: `btn btn--primary vm-add vm-add--${type}`, type: "button", onclick: () => (opts.onAdd ? opts.onAdd() : sheet(null)) }, [icon("plus"), opts.addLabel || `${label()} 적기`])]),
         list.length ? h("ul", { class: "vm-list" }, list.slice(0, shown).map(card)) : h("div", { class: "card empty", text: `아직 ${label()} 기록이 없어요. 아래 '${label()} 적기'를 눌러 첫 기록을 남겨 주세요.` }),
         list.length > shown ? h("button", { class: "btn btn--ghost vm-more", type: "button", text: `더 보기 (${list.length - shown}건 남음)`, onclick: () => { shown += VM_PAGE; draw(); } }) : null,
         list.length ? h("p", { class: "muted small", text: "기록을 누르면 고치거나 지울 수 있어요 (실자르기·구매처럼 다른 화면에서 생긴 기록은 보기만 해요). 누가 언제 고쳤는지 직원 화면에 남아요." }) : null
@@ -6586,7 +6654,7 @@
     function sheet(m) {
       if (m?.refType && m.refType !== "purchase") return refMoveInfo(m, data, vmPhotoImg);
       const lock = !!m?.refType; // 구매 입고: 날짜·수량은 못 고침
-      const { ledger: l, options } = data;
+      const { ledger: l } = data, options = vmOpts();
       const t = type, lab = label(), unit = l.unit;
       const err = errorLine();
       const date = h("input", { type: "date", value: m?.date || today(), "aria-label": `${lab}일` });
@@ -6595,6 +6663,8 @@
       const issue = h("textarea", { rows: "2", maxlength: "500", placeholder: "예: 10개 중 2개 불량, 박스 파손, 수량 부족" }, m?.issue || "");
       const insOk = h("input", { type: "number", min: "0", inputmode: "numeric", value: m?.inspectOk ?? "" });
       const insBad = h("input", { type: "number", min: "0", inputmode: "numeric", value: m?.inspectBad ?? "" });
+      const dst = t === "out" && opts.n3 ? destFields(m, l, () => date.value) : null;
+      if (dst) date.addEventListener("change", dst.sync);
       const qtyOf = (mv, oid) => Number(mv.qty[oid]) || 0;
       const leftWithout = (oid) => data.moves.reduce((n, x) => (m && x.id === m.id ? n : n + (x.type === "in" ? qtyOf(x, oid) : -qtyOf(x, oid))), 0);
       const rows = options.map((o) => {
@@ -6659,10 +6729,11 @@
         h("div", { class: "field" }, [h("span", { class: "field__label", text: "수량" }),
           rows.length ? h("div", { class: "vm-rows" }, rows.map((x) => x.el)) : h("p", { class: "muted small", text: "아직 품목이 없어요. 관리자에게 문의해 주세요." }), total]),
         h("div", { class: "field" }, [h("span", { class: "field__label" }, [t === "in" ? "영수증·사진" : "출고 사진", needPhoto ? h("span", { class: "vm-need", text: " (1장 이상 필요)" }) : " (선택)"]), photoBox, photoBtns, photoHint]),
-        h("section", { class: "vm-extra vm-extra--open" }, [h("h3", { class: "vm-extra__title", text: t === "in" ? "검수 · 비고 · 이슈 (선택)" : "비고 · 이슈 (선택)" }), h("div", { class: "stack" }, [
-          t === "in" ? h("div", { class: "row2" }, [field("검수 합격", insOk), field("검수 불량", insBad, "불량이 있으면 이슈에도 적어 주세요.")]) : null,
+        dst ? dst.el : null,
+        h("section", { class: "vm-extra vm-extra--open" }, [h("h3", { class: "vm-extra__title", text: opts.n3 && !m?.issue ? (t === "in" ? "검수 · 비고 (선택)" : "비고 (선택)") : t === "in" ? "검수 · 비고 · 이슈 (선택)" : "비고 · 이슈 (선택)" }), h("div", { class: "stack" }, [
+          t === "in" ? h("div", { class: "row2" }, [field("검수 합격", insOk), field("검수 불량", insBad, opts.n3 ? "불량이 있으면 비고에 적어 주세요." : "불량이 있으면 이슈에도 적어 주세요.")]) : null,
           field("비고", note),
-          field("이슈 (문제가 된 점)", issue, "이 날짜·물량에 문제가 있었으면 적어 주세요.")
+          opts.n3 && !m?.issue ? null : field("이슈 (문제가 된 점)", issue, "이 날짜·물량에 문제가 있었으면 적어 주세요.") // 새 메뉴: 비고 하나로 (예전에 적은 이슈는 보여 줌)
         ])]),
         h("div", { class: "vm-foot" }, [err, sumLine, h("div", { class: "vm-foot__btns" }, [
           m && !lock ? h("button", { class: "btn btn--danger-outline", type: "button", text: "지우기", onclick: async () => {
@@ -6682,7 +6753,9 @@
             if (over.length && !confirm(`재고보다 많이 출고해요: ${over.map((x) => `${x.o.name} (재고 ${fmtN(leftWithout(x.o.id))})`).join(", ")}\n그래도 저장할까요?`)) return;
             if (needPhoto && !savedId && !pending.length) return showError(err, t === "in" ? "영수증이나 사진을 1장 이상 올려 주세요." : "출고 사진을 1장 이상 올려 주세요.");
             const qty = Object.fromEntries(rows.map((x) => [x.o.id, x.inp.value]));
-            const body = { date: date.value, handler: handler.value, note: note.value, issue: issue.value, qty, ...(t === "in" ? { inspectOk: insOk.value, inspectBad: insBad.value } : {}) };
+            let extra = {};
+            if (dst) { try { extra = dst.get(); } catch (ex) { return showError(err, ex.message); } }
+            const body = { date: date.value, handler: handler.value, note: note.value, issue: issue.value, qty, ...(t === "in" ? { inspectOk: insOk.value, inspectBad: insBad.value } : {}), ...extra };
             // 기록이 한 번 저장되면 (사진 올리기가 실패해도) 다시 누를 때는 기록을 또 만들지 않고 사진만 올림
             let r = savedId ? null : await apiAsk(m ? `/volunteer/stock-moves/${m.id}` : `/volunteer/stock/${l.id}/moves`, { method: m ? "PATCH" : "POST", body: m ? { ...body, ...(over.length ? { confirmed: true } : {}) } : { ...body, type: t } });
             if (!savedId && !r) return;
@@ -7676,7 +7749,6 @@
   const stepsOn = () => !!state.volPreview || volOn("steps2") || volOn("nav3");
   // 아직 없는 화면: 엑셀에 적힌, 만들 때 들어갈 내용
   const N3_SOON = {
-    "n3-cut-in": { base: ["작업 대기 실타래 (실타래 출고에서 '내부 실 자르기'로 보낸 것)", "자른실 총 입고량 · 현 재고 (조직위 보관)", "색상별 재고 (가능하면)", "날짜별 입고 기록"], input: ["입고일", "작업한 실타래 수와 나온 자른실 수 (색상별)", "비고"] },
     "n3-r-pack": { base: ["총 패키징 수량 (패키징 대기 수량과 함께)", "날짜별 · 수도원별 패키징 기록", "삽지 재고 · 디자인"], input: ["패키징 날짜", "수도원별 패키징 수량 (저장하면 출고 가능 수량으로)"], now: "df1" },
     "n3-r-out": { base: ["총 출고량 · 현 출고 가능 수량", "날짜별 · 수도원별 출고 기록"], input: ["출고일", "출고 수량", "출고지"], now: "df1" },
     "n3-c-pack": { base: ["총 패키징 수량 (패키징 대기 수량과 함께)", "날짜별 패키징 기록", "삽지 재고 · 디자인"], input: ["패키징 날짜", "패키징 수량"], now: "df2" },
@@ -7690,6 +7762,68 @@
       x.now ? h("p", { class: "muted small" }, ["지금은 ", h("a", { href: `#/${x.now}`, text: "입고 화면" }), "에서 단계를 '패키징 완료'·'출고'로 골라 적을 수 있어요."]) : null,
       h("div", { class: "n3-soon__grid" }, [list("기본정보", x.base), list("입력", x.input)])
     ];
+  }
+  // ---- 재료 › 입고 › 자른실: 작업 대기 실타래('내부 실커팅'으로 출고 − 작업한 실타래) · 자른실 대장(입고 = 작업 기록, 실사 조정) ----
+  async function n3Cut() {
+    const [d, st] = await Promise.all([api("/volunteer/cut"), api("/volunteer/stock")]);
+    return { d, ledger: st.ledgers.find((l) => l.id === d.ledgerId) || null };
+  }
+  function n3NoCut(d, redraw) {
+    return h("div", { class: "card empty n3-soon" }, [h("strong", { text: "자른실 대장이 아직 없어요" }),
+      h("span", { class: "muted small", text: d.canMake ? "자른실 입고·출고·재고를 적을 대장을 만들어요. 품목은 실타래 색과 '기타'예요. 만든 날부터 재고를 새로 세요 (예전 교육별 자른실 수는 '수녀원 전달 현황'에만 보여요)." : "관리자가 자른실 대장을 만들면 여기서 적을 수 있어요." }),
+      d.canMake ? h("span", { class: "actions actions--start" }, h("button", { class: "btn btn--primary btn--sm", type: "button", text: "자른실 대장 만들기", onclick: async () => {
+        if (!confirm("자른실 입출고 대장을 만들까요? 품목은 실타래 색과 '기타'예요.")) return;
+        await act(() => api("/volunteer/cut-ledger", { method: "POST" })); toast("자른실 대장을 만들었어요."); redraw();
+      } })) : null]);
+  }
+  async function n3CutIn() {
+    const box = h("div", { class: "stack" });
+    const draw = async () => {
+      const { d, ledger } = await n3Cut();
+      const wait = h("section", { class: "card vm-sum" }, [h("h2", { class: "vm-sum__name", text: "작업 대기 실타래" }),
+        h("div", { class: "vm-stats" }, [vmStat("작업 대기", d.waiting.total, d.waiting.total < 0), vmStat("내부 실커팅 출고", d.waiting.byColor.reduce((n, x) => n + x.sent, 0)), vmStat("작업한 실타래", d.waiting.byColor.reduce((n, x) => n + x.worked, 0))]),
+        d.waiting.byColor.length ? h("p", { class: "muted small", text: d.waiting.byColor.map((x) => `${x.name} ${fmtN(x.sent - x.worked)}`).join(" · ") }) : null,
+        opsHint("'재료 › 출고 › 실타래'에서 출고처를 '내부 실커팅'으로 적은 실타래예요. 작업 기록에 작업한 실타래 수를 적으면 여기서 빠져요.")]);
+      if (!ledger) return fill(box, wait, n3NoCut(d, draw));
+      const jobOf = (m) => d.jobs.find((j) => m.refType === "cutting" && j.id === m.refId) || null;
+      const job = (j) => {
+        const opts2 = (ledgerData?.options || []);
+        const date = h("input", { type: "date", value: j?.date || today() }), color = opsSel(opts2.map((o) => [o.id, o.name]), j?.optionId ?? "", "색 고르기 (모르면 기타)");
+        const raw = h("input", { type: "number", min: "0", inputmode: "numeric", value: j?.rawQty ?? "" }), cut = h("input", { type: "number", min: "0", inputmode: "numeric", value: j?.cutQty ?? "" });
+        const workers = h("input", { maxlength: "200", value: j?.workers || "" }), note = h("textarea", { rows: "2", maxlength: "300" }, j?.note || "");
+        const left = h("p", { class: "muted small" });
+        const syncLeft = () => { const o = opts2.find((x) => String(x.id) === color.value), w = o && d.waiting.byColor.find((x) => x.name === o.name); left.textContent = o ? `${o.name} 작업 대기 ${fmtN(w ? w.sent - w.worked : 0)}타래 (전체 ${fmtN(d.waiting.total)})` : `작업 대기 전체 ${fmtN(d.waiting.total)}타래`; };
+        color.addEventListener("change", syncLeft); syncLeft();
+        opsSheet(j ? "자른실 작업 고치기" : "자른실 작업 적기", [field("작업일", date), field("색", color), left, h("div", { class: "row2" }, [field("작업한 실타래 (타래)", raw, "작업 대기에서 빠져요"), field("나온 자른실 (개)", cut)]), field("함께한 봉사자 (선택)", workers), field("비고 (선택)", note)], {
+          save: async () => { const body = { date: date.value, optionId: color.value, rawQty: raw.value, cutQty: cut.value, workers: workers.value, note: note.value }; await api(j ? `/volunteer/cut-jobs/${j.id}` : "/volunteer/cut-jobs", { method: j ? "PATCH" : "POST", body }); toast("저장했어요."); await draw(); },
+          del: j?.canEdit ? async () => { if (!confirm("이 작업 기록을 지울까요? 자른실 입고도 함께 지워져요.")) return false; await api(`/volunteer/cut-jobs/${j.id}`, { method: "DELETE" }); toast("지웠어요."); await draw(); } : null,
+          saveText: j ? "저장하기" : "작업 저장하기"
+        });
+      };
+      let ledgerData = null;
+      api(`/volunteer/stock/${ledger.id}`).then((x) => { ledgerData = x; }).catch(() => {});
+      const adjust = () => {
+        const os = ledgerData?.options || [];
+        const color = opsSel(os.map((o) => [o.id, o.name]), "", "색 고르기"), actual = h("input", { type: "number", min: "0", inputmode: "numeric" }), date = h("input", { type: "date", value: today() }), note = h("input", { maxlength: "300" });
+        opsSheet("자른실 실사 조정", [opsHint("직접 센 수량을 적으면 기록과의 차이만큼 입고나 출고를 한 줄 남겨요. 처음 재고도 이렇게 맞춰요."), field("색", color), field("실제 센 수량 (개)", actual), field("날짜", date), field("메모 (선택)", note)], {
+          save: async () => { if (!color.value) throw new Error("색을 골라 주세요."); await api("/ops/stock/adjust", { method: "POST", body: { ledgerId: ledger.id, optionId: color.value, actualQty: actual.value, date: date.value, note: note.value } }); toast("실사 조정을 남겼어요."); await draw(); }
+        });
+      };
+      fill(box, wait,
+        h("div", { class: "actions actions--start" }, [h("button", { class: "btn btn--ghost btn--sm", type: "button", text: "실사 조정", onclick: adjust })]),
+        volMovesPage("in", [ledger], { n3: true, addLabel: "작업 적기", onAdd: d.canEdit ? () => job(null) : null, onRef: (m) => { const j = m.refType === "cutting" ? jobOf(m) : null; if (!j) return false; job(j); } }),
+        d.jobs.length ? h("section", { class: "stack stack--sm" }, [h("h2", { class: "card__title", text: `작업 기록 ${d.jobs.length}건` }), opsCards(d.jobs, (j) => opsCard(j.canEdit ? () => job(j) : null, [
+          opsTop(`${vmDay(j.date)} · ${j.color}`, `${fmtN(j.cutQty)}개`), opsLine([j.rawQty != null ? `실타래 ${fmtN(j.rawQty)}타래 작업` : "", j.workers].filter(Boolean).join(" · ")), opsTags(j.author ? opsTag(`입력 ${j.author}`) : null), j.note ? h("span", { class: "vm-card__note small", text: j.note }) : null]), "")]) : null);
+    };
+    await draw();
+    return [box];
+  }
+  async function n3CutOut() {
+    const { d, ledger } = await n3Cut();
+    const old = await volGroupPage(VOL_GROUPS[0], "cut", { steps: true });
+    const oldBox = h("details", { class: "card n3-old" }, [h("summary", { text: "교육별 자른실 수 (예전 방식 · 수녀원 전달 현황과 같은 값)" }), ...old]);
+    if (!ledger) return [n3NoCut(d, () => render()), oldBox];
+    return [volMovesPage("out", [ledger], { n3: true }), oldBox];
   }
   // 완제품 › 묵주·손십자가 › 검수: 팀 봉사자와 같은 검수 기록. 탭: 검수 입력 · 불량 처리
   async function n3Inspect(tab, sub) {
@@ -7707,7 +7841,8 @@
       case "n3-cross-in": return volGroupPage(g, "in", { ...st, ledger: "cross" });
       case "n3-thread-out": return volGroupPage(g, "out", { ...st, ledger: "thread" });
       case "n3-cross-out": return volGroupPage(g, "out", { ...st, ledger: "cross" });
-      case "n3-cut-out": return volGroupPage(g, "cut", st);
+      case "n3-cut-in": return n3CutIn();
+      case "n3-cut-out": return n3CutOut();
       case "n3-r-ins": case "n3-c-ins": return n3Inspect(tab, sub);
       default: return N3_SOON[tab] ? n3Soon(tab) : stepScreen(tab);
     }

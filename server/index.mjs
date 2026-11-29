@@ -1281,7 +1281,7 @@ function volLedgerProject(l) {
 }
 const volItemOut = (i, shown) => ({ id: i.id, parentId: shown.has(i.parent_id) ? i.parent_id : null, kind: i.kind, name: i.name, status: i.status, dueDate: i.due_date, note: i.note });
 // 합계에서 빼는 줄(sum_note)은 qty 를 비우고 noteQty 로 따로 줌 (화면 합계에 섞이지 않게)
-const volScheduleOut = (s) => ({ id: s.id, title: s.title, date: s.date, startTime: s.start_time, endTime: s.end_time, place: s.place, note: s.note, qty: s.sum_note ? null : s.qty, noteQty: s.sum_note ? s.qty : null, sumNote: s.sum_note || "", tableOnly: !!s.table_only, fromForm: s.request_id != null, qtyBy: s.qty_by, qtyAt: s.qty_at, eduQty: s.edu_qty ?? null, eduBy: s.edu_by || "", eduAt: s.edu_at || null, threadQty: s.thread_qty ?? null, crossQty: s.cross_qty ?? null, matBy: s.mat_by || "", matAt: s.mat_at || null, project: !!s.project_item_id, itemId: s.project_item_id || null });
+const volScheduleOut = (s) => ({ id: s.id, title: s.title, date: s.date, startTime: s.start_time, endTime: s.end_time, place: s.place, note: s.note, qty: s.sum_note ? null : s.qty, noteQty: s.sum_note ? s.qty : null, sumNote: s.sum_note || "", tableOnly: !!s.table_only, fromForm: s.request_id != null, qtyBy: s.qty_by, qtyAt: s.qty_at, eduQty: s.edu_qty ?? null, eduBy: s.edu_by || "", eduAt: s.edu_at || null, threadQty: s.thread_qty ?? null, crossQty: s.cross_qty ?? null, matBy: s.mat_by || "", matAt: s.mat_at || null, project: !!s.project_item_id, itemId: s.project_item_id || null , ...schedMoveSums(s.id) });
 // 봉사자에게 보이는 '묵주' 묶음 (방문 일정을 이 묶음에 연결)
 function rosaryGroupId() {
   for (const p of volProjectsShown()) {
@@ -1336,7 +1336,7 @@ function volGroupStatus(p, g) {
   return {
     id: g.id, name: g.name,
     ledgers: ledgers.map((l) => ({ id: l.id, name: l.name, unit: l.unit, contract: l.contract, inTotal: l.in_total, outTotal: l.out_total })),
-    visits: visits.map((s) => ({ id: s.id, date: s.date, startTime: s.start_time, title: s.title, place: s.place, qty: s.sum_note ? null : s.qty, noteQty: s.sum_note ? s.qty : null, sumNote: s.sum_note || "", tableOnly: !!s.table_only, fromForm: s.request_id != null, qtyBy: s.qty_by, qtyAt: s.qty_at, eduQty: s.edu_qty ?? null, eduBy: s.edu_by || "", eduAt: s.edu_at || null, threadQty: s.thread_qty ?? null, crossQty: s.cross_qty ?? null, matBy: s.mat_by || "", matAt: s.mat_at || null })),
+    visits: visits.map((s) => ({ id: s.id, date: s.date, startTime: s.start_time, title: s.title, place: s.place, qty: s.sum_note ? null : s.qty, noteQty: s.sum_note ? s.qty : null, sumNote: s.sum_note || "", tableOnly: !!s.table_only, fromForm: s.request_id != null, qtyBy: s.qty_by, qtyAt: s.qty_at, eduQty: s.edu_qty ?? null, eduBy: s.edu_by || "", eduAt: s.edu_at || null, threadQty: s.thread_qty ?? null, crossQty: s.cross_qty ?? null, matBy: s.mat_by || "", matAt: s.mat_at || null, ...schedMoveSums(s.id) })),
     requests: requests.map((r) => ({ id: r.id, no: r.no, org: r.org, date: r.req_date, time: r.req_time, qty: r.qty })),
     monthly: [...monthly.values()].sort((a, b) => a.month.localeCompare(b.month)),
     material: { total: [...latest.values()].reduce((n, r) => n + r.qty, 0), kinds: latest.size, count: records.filter((x) => x.kind === "material").length },
@@ -2031,6 +2031,14 @@ function saveStockOptions(ledgerId, list) {
 // 품목 색: 관리자가 고른 색 → 이름으로 정한 기본색 → 없음 (모르는 품목)
 const OPT_COLORS = { 진비취: "#2fac62", 물비취: "#86eae3", 초록: "#1f7d34", 연두: "#a6d84e", 청색: "#1f4fc4", 진보라: "#4b2a86", 중보라: "#8a63c9", 자주: "#8e1f4f", 꽃분홍: "#f0529c", 빨강: "#d9232e", 노랑: "#ffd62e", 황금: "#c9a13b", 백색: "#ffffff" };
 const optColor = (o) => (o.color === "none" ? "" : o.color || OPT_COLORS[String(o.name || "").replace(/\s/g, "")] || "");
+// 출고처 보이기 (새 메뉴): 수도원 이름 · 교육 · 받는 사람 · 택배
+function moveDestOut(m) {
+  const mon = m.dest_monastery_id ? db.prepare("SELECT name FROM monasteries WHERE id = ?").get(m.dest_monastery_id) : null;
+  const sc = m.schedule_id ? db.prepare("SELECT date, title FROM vol_schedules WHERE id = ?").get(m.schedule_id) : null;
+  const sh = m.shipment_id ? db.prepare("SELECT id, carrier, tracking_no, status FROM shipments WHERE id = ?").get(m.shipment_id) : null;
+  return { dest: m.dest || "", destMonasteryId: m.dest_monastery_id ?? null, destMonastery: mon?.name || "", scheduleId: m.schedule_id ?? null, schedule: sc ? `${sc.date} ${sc.title}`.trim() : "",
+    destUserId: m.dest_user_id ?? null, destName: m.dest_name || (m.dest_user_id ? q.userById.get(m.dest_user_id)?.name || "" : ""), shipment: sh ? { id: sh.id, carrier: sh.carrier, trackingNo: sh.tracking_no, status: sh.status } : null };
+}
 function ledgerOut(l, p, user) {
   const qty = new Map();
   for (const r of q.stockQtyOfLedger.all(l.id)) { if (!qty.has(r.move_id)) qty.set(r.move_id, {}); qty.get(r.move_id)[r.option_id] = r.qty; }
@@ -2042,8 +2050,9 @@ function ledgerOut(l, p, user) {
     project: { id: p.id, name: p.name, unitId: p.unit_id }, itemName: item.name,
     options: q.stockOptions.all(l.id).map((o) => ({ id: o.id, name: o.name, color: optColor(o) })),
     moves: q.stockMoves.all(l.id).map((m) => ({
-      id: m.id, type: m.type, date: m.date, handler: m.handler, note: m.note, issue: m.issue || "", photos: photos.get(m.id) || [], inspectOk: m.inspect_ok ?? null, inspectBad: m.inspect_bad ?? null, qty: qty.get(m.id) || {}, mine: m.created_by === user.id, refType: m.ref_type || "", guide: moveGuide(m, user),
-      ...(user.volunteer ? {} : { enteredBy: (m.created_by && q.userById.get(m.created_by)?.name) || "" }) // 입력한 사람: 직원 화면만
+      id: m.id, type: m.type, date: m.date, handler: m.handler, note: m.note, issue: m.issue || "", photos: photos.get(m.id) || [], inspectOk: m.inspect_ok ?? null, inspectBad: m.inspect_bad ?? null, qty: qty.get(m.id) || {}, mine: m.created_by === user.id, refType: m.ref_type || "", refId: m.ref_id ?? null, guide: moveGuide(m, user),
+      ...(user.volunteer ? (volMenu().includes("nav3") ? { enteredBy: (m.created_by && q.userById.get(m.created_by)?.name) || "" } : {}) : { enteredBy: (m.created_by && q.userById.get(m.created_by)?.name) || "" }), // 입력한 사람(이름만): 직원 화면, 봉사자는 새 메뉴(nav3)를 켰을 때
+      ...(m.type === "out" ? moveDestOut(m) : {})
     })),
     ...(user.volunteer ? {} : { history: q.stockHistory.all(l.id).map((h) => ({ id: h.id, action: h.action, summary: h.summary, by: h.user_name, at: h.created_at })) }) // 수정 기록: 직원 화면만
   };
@@ -2122,6 +2131,46 @@ async function volunteerRoute(req, res, user, path, method, url) {
       if (p) ledgers.push(stockListRow(l, p));
     }
     return sendT(res, 200, { ledgers });
+  }
+  // ---- 새 메뉴 자른실 (재료 › 입고 › 자른실): 대장 만들기(관리자) · 작업 기록 · 작업 대기 실타래
+  if (path === "/api/volunteer/cut" && method === "GET") return sendT(res, 200, cutOut(user));
+  if (path === "/api/volunteer/cut-ledger" && method === "POST") {
+    if (user.role !== "admin") return sendT(res, 403, { error: "자른실 대장은 관리자가 만들어요." });
+    if (cutLedgers().cut) throw bad("자른실 대장이 이미 있어요.");
+    const thread = cutLedgers().thread, gid = thread?.item_id || rosaryGroupId();
+    if (!gid) throw bad("'묵주' 묶음을 찾을 수 없어요.");
+    inTx(() => {
+      const id = Number(q.addLedger.run(gid, "자른실 입출고", "개", "", "", null, "{}").lastInsertRowid);
+      const names = [...(thread ? q.stockOptions.all(thread.id).map((o) => o.name) : []), "기타"];
+      saveStockOptions(id, [...new Set(names)].map((name) => ({ name })));
+      logStock(id, "ledger", "대장 만듦: 자른실 입출고 (새 메뉴 자른실)", user);
+    });
+    return sendT(res, 201, cutOut(user));
+  }
+  if (path === "/api/volunteer/cut-jobs" && method === "POST") {
+    if (!opsRole(user).can("cutting", "e")) return sendT(res, 403, { error: "자른실 작업을 적을 수 없는 계정이에요." });
+    const v = cutJobIn(await readJson(req));
+    inTx(() => writeCutJob(null, v, user));
+    return sendT(res, 201, cutOut(user));
+  }
+  const cjv = path.match(/^\/api\/volunteer\/cut-jobs\/(\d+)$/);
+  if (cjv) {
+    const x = db.prepare("SELECT * FROM cutting_jobs WHERE id = ?").get(Number(cjv[1]));
+    if (!x) throw notFound("자른실 작업");
+    if (!opsRole(user).can("cutting", "e") || (user.role !== "admin" && x.created_by !== user.id)) return sendT(res, 403, { error: "적은 사람과 관리자만 고치거나 지울 수 있어요." });
+    if (method === "PATCH") { const v = cutJobIn(await readJson(req)); inTx(() => writeCutJob(x.id, v, user)); return sendT(res, 200, cutOut(user)); }
+    if (method === "DELETE") { inTx(() => { delRefMoves("cutting", x.id, user); db.prepare("DELETE FROM cutting_jobs WHERE id = ?").run(x.id); }); return sendT(res, 200, cutOut(user)); }
+    return sendT(res, 405, { error: "Method not allowed" });
+  }
+  // 새 메뉴 재료 출고: 받는 수도원과 그 교육(요청 수량 · 이미 보낸 실·십자가)
+  if (path === "/api/volunteer/dest-options" && method === "GET") {
+    const mons = db.prepare("SELECT id, name FROM monasteries ORDER BY name").all();
+    // 같이 보냄: 최근 60일 안에 택배를 적은 재료 출고 (다른 재료와 같은 택배를 씀)
+    const parcels = db.prepare("SELECT m.id, m.ledger_id, m.date, m.dest_monastery_id AS mid, l.name AS ledger, s.carrier, s.tracking_no FROM stock_moves m JOIN stock_ledgers l ON l.id = m.ledger_id JOIN shipments s ON s.id = m.shipment_id WHERE m.type = 'out' AND m.date >= date('now', '-60 days') ORDER BY m.id DESC LIMIT 200").all()
+      .map((x) => ({ moveId: x.id, ledgerId: x.ledger_id, ledger: x.ledger, date: x.date, monasteryId: x.mid, carrier: x.carrier, trackingNo: x.tracking_no }));
+    // 팀 봉사자 출고처: 팀 봉사자 계정 이름만 (연락처 없음)
+    const team = db.prepare("SELECT id, name FROM users WHERE volunteer = 1 AND vol_kind IN ('team', 'both') ORDER BY name").all();
+    return sendT(res, 200, { parcels, team, monasteries: mons.map((m) => ({ id: m.id, name: m.name, schedules: monSchedules(m.id).map((x) => ({ id: x.id, date: x.date, title: x.title, qty: x.qty, threadQty: x.thread_qty, crossQty: x.cross_qty })) })) });
   }
   const vstm = path.match(/^\/api\/volunteer\/stock\/(\d+)(\/moves)?$/);
   if (vstm) {
@@ -2285,7 +2334,7 @@ const opsRole = (user) => {
 function monasteriesOut(r) {
   const rows = db.prepare(`SELECT m.*,
       (SELECT count(*) FROM vol_schedules s WHERE s.monastery_id = m.id) AS visits,
-      (SELECT count(*) FROM vol_requests x WHERE x.monastery_id = m.id) + (SELECT count(*) FROM shipments x WHERE x.monastery_id = m.id) + (SELECT count(*) FROM contact_logs x WHERE x.monastery_id = m.id) + (SELECT count(*) FROM thread_handouts x WHERE x.monastery_id = m.id) AS other_links,
+      (SELECT count(*) FROM vol_requests x WHERE x.monastery_id = m.id) + (SELECT count(*) FROM shipments x WHERE x.monastery_id = m.id) + (SELECT count(*) FROM contact_logs x WHERE x.monastery_id = m.id) + (SELECT count(*) FROM thread_handouts x WHERE x.monastery_id = m.id) + (SELECT count(*) FROM stock_moves x WHERE x.dest_monastery_id = m.id) AS other_links,
       (SELECT count(*) FROM vol_schedules s LEFT JOIN team_org_info t ON t.schedule_id = s.id WHERE s.monastery_id = m.id AND ${EDU_STATUS_SQL} = 'done') AS edu_done_n,
       (SELECT min(s.date) FROM vol_schedules s WHERE s.monastery_id = m.id AND s.table_only = 0 AND s.date >= ?) AS next_edu,
       (SELECT max(s.date) FROM vol_schedules s WHERE s.monastery_id = m.id AND s.table_only = 0 AND s.date < ?) AS last_edu,
@@ -2518,8 +2567,8 @@ async function opsRoute(req, res, user, path, method) {
     if (!boss || !r.can("monasteries", "e")) return deny("수도회 지우기는 리더 봉사자와 관리자만 해요.");
     const m = db.prepare("SELECT * FROM monasteries WHERE id = ?").get(Number(mm[1]));
     if (!m) throw notFound("수도회");
-    const used = [["vol_schedules", "방문 일정"], ["vol_requests", "네이버폼 신청"], ["shipments", "택배"], ["contact_logs", "연락 기록"], ["thread_handouts", "타래 배분"]]
-      .map(([t, l]) => [l, db.prepare(`SELECT count(*) AS n FROM ${t} WHERE monastery_id = ?`).get(m.id).n]).filter(([, n]) => n);
+    const used = [["vol_schedules", "방문 일정"], ["vol_requests", "네이버폼 신청"], ["shipments", "택배"], ["contact_logs", "연락 기록"], ["thread_handouts", "타래 배분"], ["stock_moves", "재료 출고", "dest_monastery_id"]]
+      .map(([t, l, c]) => [l, db.prepare(`SELECT count(*) AS n FROM ${t} WHERE ${c || "monastery_id"} = ?`).get(m.id).n]).filter(([, n]) => n);
     if (used.length) throw bad(`${used.map(([l, n]) => `${l} ${n}건`).join(", ")}이 이어져 있어 지울 수 없어요. 이름을 고치거나 메모로 남겨 주세요.`);
     db.prepare("DELETE FROM monasteries WHERE id = ?").run(m.id);
     return ok(200, monOut());
@@ -2907,6 +2956,8 @@ async function opsRoute(req, res, user, path, method) {
     const x = db.prepare("SELECT * FROM cutting_jobs WHERE id = ?").get(Number(cjm[1]));
     if (!x) throw notFound("실자르기 기록");
     if (!r.can("cutting", "e") || (!r.admin && x.created_by !== user.id)) return deny("적은 사람과 관리자만 고치거나 지울 수 있어요.");
+    const cl = cutLedgers().cut; // 새 메뉴 자른실 작업은 그 화면에서만 (여기서 고치면 실타래를 다시 빼게 됨)
+    if (cl && !x.ledger_id && db.prepare("SELECT 1 FROM stock_moves WHERE ref_type = 'cutting' AND ref_id = ? AND ledger_id = ?").get(x.id, cl.id)) return deny("새 메뉴의 '재료 › 입고 › 자른실'에서 적은 작업이에요. 그 화면에서 고치거나 지워 주세요.");
     // 고치기: 이 작업으로 쌓인 입출고를 지우고 새 값으로 다시 쌓음 (수정 기록에 지움·추가로 남음)
     if (method === "PATCH") { const v = cuttingIn(await readJson(req)); inTx(() => writeCutting(x.id, v, user)); return ok(200, cuttingOut()); }
     if (method === "DELETE") { inTx(() => { delRefMoves("cutting", x.id, user); db.prepare("DELETE FROM cutting_jobs WHERE id = ?").run(x.id); }); return ok(200, cuttingOut()); }
@@ -3287,6 +3338,120 @@ const moveQty = (moveId) => new Map(q.stockQtyOfMove.all(moveId).map((x) => [x.o
 const optionNames = (ledgerId) => new Map(q.stockOptions.all(ledgerId).map((o) => [o.id, o.name]));
 const qtyText = (qty, names) => [...qty].filter(([, n]) => n).map(([o, n]) => `${names.get(o) || "품목"} ${n}`).join(", ") || "수량 없음";
 const changeText = (label, a, b) => (String(a ?? "") === String(b ?? "") ? null : `${label} ${a === "" || a == null ? "(없음)" : a} → ${b === "" || b == null ? "(없음)" : b}`);
+/* ---- 새 메뉴(nav3) 재료 출고: 출고처 · 받는 수도원과 그 교육 · 받는 사람 · 택배 ----
+   dest: monastery 수도원 · cut 내부 실커팅(자른실 작업 대기) · team 팀 봉사자 · ext 외부. 예전 출고는 '' (화면에 '외부 (예전 기록)')
+   묵주십자가·자른실 출고를 수도원의 교육에 이으면 그 교육의 십자가 출고(cross_qty)·실 출고(thread_qty)에 더함 (고치거나 지우면 다시 뺌) */
+// 새 메뉴 자른실: 묵주 묶음의 대장 중 실타래(첫 대장) · 자른실(이름에 '자른실')
+function cutLedgers() {
+  const list = db.prepare("SELECT * FROM stock_ledgers ORDER BY id").all().filter((l) => volGroupNameOf(l.item_id) === VOLUNTEER_GROUP);
+  return { thread: list.find((l) => !/십자가|자른실/.test(l.name)) || null, cut: list.find((l) => /자른실/.test(l.name)) || null };
+}
+// 작업 기록: 작업한 실타래 수(raw_qty) · 나온 자른실 수(skein_qty) · 색(자른실 대장 품목). 실타래는 '내부 실커팅'으로 이미 출고했으니 실타래 대장에서 다시 빼지 않음 (ledger_id 비움)
+function cutJobIn(b) {
+  const { cut } = cutLedgers();
+  if (!cut) throw bad("관리자가 자른실 대장을 먼저 만들어야 해요.");
+  if (!isDate(b.date)) throw bad("작업일을 확인해 주세요.");
+  const o = q.stockOptions.all(cut.id).find((x) => x.id === Number(b.optionId));
+  if (!o) throw bad("색을 골라 주세요. 모르면 '기타'예요.");
+  const cutQty = teamQty(b.cutQty, "나온 자른실 수") || 0;
+  if (!cutQty) throw bad("나온 자른실 수를 적어 주세요.");
+  return { date: b.date, l: cut, o, rawQty: teamQty(b.rawQty, "작업한 실타래 수"), cutQty, workers: text(b.workers, 200, "함께한 봉사자") || "", note: text(b.note, 300, "비고") || "" };
+}
+function writeCutJob(id, v, user) {
+  if (id) {
+    delRefMoves("cutting", id, user);
+    db.prepare("UPDATE cutting_jobs SET date = ?, ledger_id = NULL, option_id = NULL, raw_qty = ?, skein_qty = ?, workers = ?, note = ?, updated_at = datetime('now') WHERE id = ?").run(v.date, v.rawQty, v.cutQty, v.workers, v.note, id);
+  } else id = Number(db.prepare("INSERT INTO cutting_jobs (date, raw_qty, skein_qty, workers, note, created_by) VALUES (?, ?, ?, ?, ?, ?)").run(v.date, v.rawQty, v.cutQty, v.workers, v.note, user.id).lastInsertRowid);
+  refMove(v.l, v.o, "in", v.cutQty, v.date, `자른실 작업 ${v.cutQty}개${v.rawQty ? ` (실타래 ${v.rawQty}타래)` : ""}`, user, { refType: "cutting", refId: id });
+  return id;
+}
+function cutOut(user) {
+  const { thread, cut } = cutLedgers();
+  const sumBy = (sql, ...a) => { const m = new Map(); for (const r of db.prepare(sql).all(...a)) m.set(r.name, (m.get(r.name) || 0) + r.n); return m; };
+  // 내부 실커팅으로 출고한 실타래 (색별) − 작업한 실타래 (작업 기록의 색별)
+  const sent = thread ? sumBy("SELECT o.name, sum(q.qty) AS n FROM stock_moves m JOIN stock_qty q ON q.move_id = m.id JOIN stock_options o ON o.id = q.option_id WHERE m.ledger_id = ? AND m.type = 'out' AND m.dest = 'cut' GROUP BY o.name", thread.id) : new Map();
+  const jobs = cut ? db.prepare(`SELECT c.*, u.name AS author, (SELECT o.name FROM stock_moves m JOIN stock_qty q ON q.move_id = m.id JOIN stock_options o ON o.id = q.option_id WHERE m.ref_type = 'cutting' AND m.ref_id = c.id AND m.ledger_id = ? LIMIT 1) AS color,
+      (SELECT o.id FROM stock_moves m JOIN stock_qty q ON q.move_id = m.id JOIN stock_options o ON o.id = q.option_id WHERE m.ref_type = 'cutting' AND m.ref_id = c.id AND m.ledger_id = ? LIMIT 1) AS option_id2
+    FROM cutting_jobs c LEFT JOIN users u ON u.id = c.created_by WHERE c.ledger_id IS NULL ORDER BY c.date DESC, c.id DESC`).all(cut.id, cut.id).filter((c) => c.color) : [];
+  const worked = new Map(); for (const c of jobs) worked.set(c.color, (worked.get(c.color) || 0) + (c.raw_qty || 0));
+  const names = [...new Set([...sent.keys(), ...worked.keys()])];
+  const total = [...sent.values()].reduce((a, n) => a + n, 0) - [...worked.values()].reduce((a, n) => a + n, 0);
+  return { ledgerId: cut?.id || null, threadLedgerId: thread?.id || null, canMake: user.role === "admin", canEdit: opsRole(user).can("cutting", "e"),
+    waiting: { total, byColor: names.map((name) => ({ name, sent: sent.get(name) || 0, worked: worked.get(name) || 0 })).filter((x) => x.sent || x.worked) },
+    jobs: jobs.map((c) => ({ id: c.id, date: c.date, optionId: c.option_id2, color: c.color, rawQty: c.raw_qty, cutQty: c.skein_qty, workers: c.workers, note: c.note, author: c.author || "", canEdit: user.role === "admin" || c.created_by === user.id })) };
+}
+const MOVE_DEST = ["monastery", "cut", "team", "ext"];
+const schedCol = (l) => (/자른실/.test(l.name) ? "thread_qty" : /십자가/.test(l.name) ? "cross_qty" : null);
+// 교육마다 재료 출고 기록으로 더해진 몫 (수녀원 전달 현황의 '출고 기록 n')
+const schedMoveSums = (sid) => {
+  const r = db.prepare("SELECT coalesce(sum(CASE WHEN l.name LIKE '%자른실%' THEN q.qty END), 0) AS t, coalesce(sum(CASE WHEN l.name LIKE '%십자가%' THEN q.qty END), 0) AS c FROM stock_moves m JOIN stock_ledgers l ON l.id = m.ledger_id JOIN stock_qty q ON q.move_id = m.id WHERE m.schedule_id = ? AND m.type = 'out'").get(sid);
+  return { threadMoves: r.t, crossMoves: r.c };
+};
+const monSchedules = (mid) => db.prepare("SELECT id, date, title, qty, thread_qty, cross_qty FROM vol_schedules WHERE monastery_id = ? AND sum_note = '' ORDER BY date, id").all(mid);
+function moveDestIn(l, b) {
+  if (!has(b, "dest")) return null; // 출고처를 안 보냄: 그대로
+  const dest = b.dest === "" || b.dest == null ? "" : pick(b.dest, MOVE_DEST, "출고처");
+  const out = { dest, mid: null, sid: null, uid: null, name: "" };
+  if (dest === "monastery") {
+    out.mid = optId(b.destMonasteryId);
+    if (!(out.mid && db.prepare("SELECT 1 FROM monasteries WHERE id = ?").get(out.mid))) throw bad("받는 수도원을 골라 주세요.");
+    const list = monSchedules(out.mid), sid = optId(b.scheduleId);
+    if (sid && !list.some((x) => x.id === sid)) throw bad("그 수도원의 교육을 골라 주세요.");
+    if (!sid && schedCol(l) && list.length > 1) throw bad("어느 교육에 보낸 것인지 골라 주세요.");
+    out.sid = sid || (schedCol(l) && list.length === 1 ? list[0].id : null);
+  } else if (dest === "team") {
+    out.uid = optId(b.destUserId); if (out.uid && !db.prepare("SELECT 1 FROM users WHERE id = ?").get(out.uid)) out.uid = null;
+    out.name = text(b.destName, 80, "받는 사람") || "";
+    if (!out.uid && !out.name) throw bad("받는 팀 봉사자를 적어 주세요.");
+  } else if (dest === "ext") out.name = text(b.destName, 80, "받는 곳") || "";
+  return out;
+}
+const moveTotal = (id) => [...moveQty(id).values()].reduce((a, n) => a + n, 0);
+// 그 교육의 출고 칸에 n 을 더함 (빼기는 음수, 0 아래로는 안 내려감)
+function schedAdd(l, sid, n, user, exceptMoveId) {
+  const col = schedCol(l);
+  if (!col || !sid || !n) return;
+  db.prepare(`UPDATE vol_schedules SET ${col} = max(0, coalesce(${col}, 0) + ?), mat_by = ?, mat_at = datetime('now') WHERE id = ?`).run(n, user.name, sid);
+  // 이어진 출고를 다 지워 0 이 되면, 처음처럼 비움 (빈 칸은 '추가 전달'을 계산하지 않음)
+  if (n < 0) db.prepare(`UPDATE vol_schedules SET ${col} = NULL WHERE id = ? AND ${col} = 0 AND NOT EXISTS (SELECT 1 FROM stock_moves m JOIN stock_ledgers x ON x.id = m.ledger_id WHERE m.schedule_id = ? AND m.id <> ? AND x.name LIKE ?)`)
+    .run(sid, sid, exceptMoveId || 0, col === "cross_qty" ? "%십자가%" : "%자른실%");
+}
+// 택배: 송장·택배사를 적으면 '택배 발송'에 한 건 (같이 보냄이면 그 택배를 같이 씀)
+function moveParcel(m, l, b, d, user) {
+  if (!has(b, "parcel") && !has(b, "withMoveId")) return;
+  const old = m.shipment_id || null;
+  let sid = null;
+  if (b.withMoveId) {
+    const o = q.stockMove.get(Number(b.withMoveId));
+    if (!o?.shipment_id || o.id === m.id) throw bad("같이 보낸 택배를 찾을 수 없어요.");
+    sid = o.shipment_id;
+  } else if (b.parcel && (String(b.parcel.carrier || "").trim() || String(b.parcel.trackingNo || "").trim())) {
+    const carrier = text(b.parcel.carrier, 40, "택배사") || "", no = text(b.parcel.trackingNo, 60, "송장 번호") || "";
+    const contents = `${l.name} ${moveTotal(m.id)}${l.unit}`.slice(0, 200);
+    const party = d.dest === "monastery" ? ["monastery", d.mid, null, ""] : d.dest === "team" ? [d.uid ? "volunteer" : "etc", null, d.uid, d.name] : ["etc", null, null, d.name];
+    const shared = old && db.prepare("SELECT count(*) AS n FROM stock_moves WHERE shipment_id = ? AND id <> ?").get(old, m.id).n;
+    const cur = old && db.prepare("SELECT carrier, tracking_no FROM shipments WHERE id = ?").get(old);
+    if (shared && cur && cur.carrier === carrier && cur.tracking_no === no) return; // 같이 보낸 택배를 그대로 둠
+    if (old && !shared) { db.prepare("UPDATE shipments SET party_type = ?, monastery_id = ?, user_id = ?, party_name = ?, carrier = ?, tracking_no = ?, contents = ?, qty = ?, sent_date = ?, schedule_id = ?, updated_at = datetime('now') WHERE id = ?").run(...party, carrier, no, contents, moveTotal(m.id), m.date, d.sid, old); sid = old; }
+    else sid = Number(db.prepare("INSERT INTO shipments (direction, kind, party_type, monastery_id, user_id, party_name, carrier, tracking_no, contents, qty, status, sent_date, schedule_id, note, created_by) VALUES ('out', 'material_make', ?, ?, ?, ?, ?, ?, ?, ?, 'sent', ?, ?, '재료 출고', ?)")
+      .run(...party, carrier, no, contents, moveTotal(m.id), m.date, d.sid, user.id).lastInsertRowid);
+  }
+  db.prepare("UPDATE stock_moves SET shipment_id = ? WHERE id = ?").run(sid, m.id);
+  if (old && old !== sid) dropParcel(old, m.id);
+}
+// 이 출고만 쓰던 택배(아직 도착 안 함)는 함께 지움
+function dropParcel(sid, moveId) {
+  if (db.prepare("SELECT count(*) AS n FROM stock_moves WHERE shipment_id = ? AND id <> ?").get(sid, moveId).n) return;
+  db.prepare("DELETE FROM shipments WHERE id = ? AND status IN ('ready', 'sent') AND note = '재료 출고'").run(sid);
+}
+// 출고처 저장 + 교육 수량 맞추기 (before: 고치기 전 { sid, total })
+function applyMoveDest(m, l, d, before, user) {
+  const cur = q.stockMove.get(m.id);
+  if (d) db.prepare("UPDATE stock_moves SET dest = ?, dest_monastery_id = ?, schedule_id = ?, dest_user_id = ?, dest_name = ? WHERE id = ?").run(d.dest, d.mid, d.sid, d.uid, d.name, m.id);
+  const sid = d ? d.sid : cur.schedule_id, total = moveTotal(m.id);
+  if (before) schedAdd(l, before.sid, -before.total, user);
+  schedAdd(l, sid, total, user);
+}
 function addStockMoveFrom(l, b, user) {
   if (b.type !== "in" && b.type !== "out") throw bad("입고·출고를 골라 주세요.");
   const date = text(b.date, 20, "날짜", true), handler = text(b.handler, 40, "전달자"), note = text(b.note, 500, "비고"), issue = text(b.issue, 500, "이슈");
@@ -3297,6 +3462,7 @@ function addStockMoveFrom(l, b, user) {
     for (const [o, n] of rows) q.addStockQty.run(id, o, n);
     if (issue) q.setMoveIssue.run(issue, id);
     if (ok != null || badN != null) q.setMoveInspect.run(ok, badN, id);
+    if (b.type === "out") { const d = moveDestIn(l, b); if (d) { applyMoveDest({ id }, l, d, null, user); moveParcel(q.stockMove.get(id), l, b, d, user); } }
     logStock(l.id, "add", `${moveKind(b)} 추가 (${date}): ${qtyText(moveQty(id), optionNames(l.id))}${issue ? ` · 이슈: ${issue}` : ""}`, user);
     return id;
   });
@@ -3396,6 +3562,7 @@ function moveGuide(m, user) {
   if (!m.ref_type) return "";
   const [name, tab] = REF_INFO[m.ref_type] || ["다른 화면에서", ""];
   const head = `${name} 생긴 기록이라 여기서는 ${m.ref_type === "purchase" ? "날짜·수량을 고치거나 지울" : "고치거나 지울"} 수 없어요.`;
+  if (m.ref_type === "cutting" && /자른실/.test(q.ledger.get(m.ledger_id)?.name || "")) return "자른실 작업으로 생긴 입고예요. '재료 › 입고 › 자른실'의 작업 기록에서 고치거나 지워 주세요.";
   if (user.volunteer || !tab || !opsRole(user).can(m.ref_type === "cutting" || m.ref_type === "handout" ? "cutting" : "stock", "e")) return `${head} 틀렸으면 관리자에게 알려 주세요.`;
   return `${head} '수도회·물류 › ${tab}'에서 ${m.ref_type === "purchase" ? "'실사 조정'으로 맞춰" : "고쳐"} 주세요.`;
 }
@@ -3415,7 +3582,9 @@ function deleteStockMoveBy(m, l, user, confirmed) {
   checkStockLeft(m, l, new Map(), confirmed);
   inTx(() => {
     logStock(l.id, "delete", `${moveKind(m)} 삭제 (${m.date}): ${qtyText(moveQty(m.id), optionNames(l.id))}`, user);
+    if (m.type === "out") schedAdd(l, m.schedule_id, -moveTotal(m.id), user, m.id);
     q.delStockMove.run(m.id);
+    if (m.shipment_id) dropParcel(m.shipment_id, m.id);
   });
 }
 function patchStockMoveFrom(m, l, b, user) {
@@ -3434,7 +3603,14 @@ function patchStockMoveFrom(m, l, b, user) {
     q.setStockMove.run(date, handler, note, m.id);
     q.setMoveIssue.run(issue, m.id);
     q.setMoveInspect.run(okN, badN, m.id);
+    const was = { sid: m.schedule_id, total: moveTotal(m.id) };
     if (rows) { q.clearStockQty.run(m.id); for (const [o, n] of rows) q.addStockQty.run(m.id, o, n); }
+    if (m.type === "out") {
+      const d = moveDestIn(l, b);
+      if (d || rows) applyMoveDest(m, l, d, was, user);
+      const now = q.stockMove.get(m.id);
+      moveParcel(now, l, b, d || { dest: now.dest, mid: now.dest_monastery_id, sid: now.schedule_id, uid: now.dest_user_id, name: now.dest_name }, user);
+    }
     const after = moveQty(m.id);
     const changes = [
       changeText("날짜", m.date, date), changeText("전달자", m.handler, handler), changeText("비고", m.note, note), changeText("이슈", m.issue || "", issue), changeText("검수 합격", m.inspect_ok ?? "", okN ?? ""), changeText("검수 불량", m.inspect_bad ?? "", badN ?? ""),

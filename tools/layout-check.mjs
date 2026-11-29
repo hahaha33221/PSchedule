@@ -208,6 +208,22 @@ const note = (key, w, list) => { for (const p of new Set(list)) { const k = `${k
   await post("/admin/inspections", { itemId: gid, stage: 3, date: day(0), source: "관리자 묵주 검수", checkedQty: 20, defects: {} });
   const cnt = (await call("/changes", "GET", null, tok.dept)).counts;
   if (mineCross !== 201 || !cnt["n3-c-ins"] || !cnt["n3-r-ins"]) note("부서 봉사자 손십자가 검수(새 메뉴)", 0, [`적기 ${mineCross} · 숫자 손십자가 ${cnt["n3-c-ins"] || 0} · 묵주 ${cnt["n3-r-ins"] || 0}`]);
+  // 재료(2단계 A): 십자가 대장 · 자른실 대장(관리자 버튼) · 출고처(수도원 교육·내부 실커팅·팀·외부) · 택배 같이 보냄 · 자른실 작업
+  const xl = await post(`/project-items/${gid}/ledgers`, { name: "묵주십자가 입출고", unit: "개", options: ["워터마크", "로고십자가", "손십자가"] });
+  const xo = xl.options || (await call(`/stock/${xl.ledger.id}`)).options;
+  await post(`/stock/${xl.ledger.id}/moves`, { type: "in", date: day(-3), qty: { [xo[0].id]: 5000, [xo[1].id]: 300 } });
+  const cutL = (await post("/volunteer/cut-ledger", {})).ledgerId;
+  const co = (await call(`/volunteer/stock/${cutL}`)).options;
+  const vo = (b, l = led.ledger.id) => post(`/volunteer/stock/${l}/moves`, { type: "out", date: day(0), confirmed: true, ...b });
+  await vo({ qty: { [opts[0].id]: 30 }, dest: "cut" });
+  await vo({ qty: { [opts[1].id]: 7 }, dest: "team", destName: "시험 팀 봉사자 이름이 아주 긴 경우" });
+  await post("/volunteer/cut-jobs", { date: day(0), optionId: co[0].id, rawQty: 6, cutQty: 1200, workers: "시험봉사자 셋" });
+  await post("/ops/stock/adjust", { ledgerId: cutL, optionId: co[co.length - 1].id, actualQty: 500, date: day(0), note: "첫 재고" });
+  const xm = (await vo({ qty: { [xo[0].id]: 120 }, dest: "monastery", destMonasteryId: mid, scheduleId: edu[0], parcel: { carrier: "우체국", trackingNo: "123456789012345" } }, xl.ledger.id)).newMoveId;
+  const cm = await vo({ qty: { [co[0].id]: 400 }, dest: "monastery", destMonasteryId: mid, scheduleId: edu[0], withMoveId: xm }, cutL);
+  const sh = (await call(`/volunteer/stock/${cutL}`)).moves.find((m) => m.id === cm.newMoveId)?.shipment;
+  const ed = (await call(`/volunteer/projects/${pj}`)).visits?.find((v) => v.id === edu[0]);
+  if (!sh || !ed || ed.threadMoves !== 400 || ed.crossMoves !== 120) note("재료 출고(새 메뉴)", 0, [`같이 보냄 ${!!sh} · 교육 실 ${ed?.threadMoves} 십자가 ${ed?.crossMoves}`]);
   if (on[0] !== 200 || on[1] !== 400 || on[2] !== 403) note("부서 봉사자 검수 API(새 메뉴 켬)", 0, [`보기 ${on[0]} · 적기 ${on[1]}(빈 값이면 400) · 다른 팀 API ${on[2]}`]);
 }
 const shot = async (file) => { if (!SHOTS) return; mkdirSync(SHOTS, { recursive: true }); if (FOCUS) { await ev(`document.querySelector(${JSON.stringify(FOCUS)})?.scrollIntoView({ block: "start" }); scrollBy(0, -64); 1`); await sleep(150); } const r = await cdp("Page.captureScreenshot", { format: "jpeg", quality: 60 }); writeFileSync(join(SHOTS, `${file.replace(/[^\w가-힣.-]+/g, "_")}.jpg`), Buffer.from(r.data, "base64")); };

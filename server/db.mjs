@@ -968,6 +968,13 @@ function addOpsTables2(db) {
   // 안전재고: 설계 컬럼에는 없지만 화면안의 '재고·보관'(미달 표시)과 대시보드에 필요해서 품목 열마다 둠 (비우면 안 봄)
   if (!has("stock_options", "safety_qty")) db.exec("ALTER TABLE stock_options ADD COLUMN safety_qty INTEGER");
   db.exec("CREATE INDEX IF NOT EXISTS stock_moves_ref ON stock_moves (ref_type, ref_id)");
+  // 새 메뉴(nav3) 재료 출고: 출고처 · 받는 수도원과 그 교육 · 받는 사람 · 보낸 택배 (빈 칸만 더함, 예전 출고는 dest '' = 외부 (예전 기록))
+  if (!has("stock_moves", "dest")) db.exec("ALTER TABLE stock_moves ADD COLUMN dest TEXT NOT NULL DEFAULT ''"); // monastery 수도원 · cut 내부 실커팅 · team 팀 봉사자 · ext 외부
+  if (!has("stock_moves", "dest_monastery_id")) db.exec("ALTER TABLE stock_moves ADD COLUMN dest_monastery_id INTEGER REFERENCES monasteries(id) ON DELETE SET NULL");
+  if (!has("stock_moves", "schedule_id")) db.exec("ALTER TABLE stock_moves ADD COLUMN schedule_id INTEGER REFERENCES vol_schedules(id) ON DELETE SET NULL");
+  if (!has("stock_moves", "dest_user_id")) db.exec("ALTER TABLE stock_moves ADD COLUMN dest_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL");
+  if (!has("stock_moves", "dest_name")) db.exec("ALTER TABLE stock_moves ADD COLUMN dest_name TEXT NOT NULL DEFAULT ''");
+  if (!has("stock_moves", "shipment_id")) db.exec("ALTER TABLE stock_moves ADD COLUMN shipment_id INTEGER REFERENCES shipments(id) ON DELETE SET NULL");
 
   // 데드라인 일정: 관리자가 화면에서 적고 봉사자는 '참고'에서 봄 (audience: all 모두 · dept 부서 봉사자 · team 팀 봉사자)
   db.exec(`CREATE TABLE IF NOT EXISTS deadlines (
