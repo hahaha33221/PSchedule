@@ -7749,8 +7749,6 @@
   const stepsOn = () => !!state.volPreview || volOn("steps2") || volOn("nav3");
   // 아직 없는 화면: 엑셀에 적힌, 만들 때 들어갈 내용
   const N3_SOON = {
-    "n3-c-pack": { base: ["총 패키징 수량 (패키징 대기 수량과 함께)", "날짜별 패키징 기록", "삽지 재고 · 디자인"], input: ["패키징 날짜", "패키징 수량"], now: "df2" },
-    "n3-c-out": { base: ["총 출고량 · 현 출고 가능 수량", "날짜별 출고 기록"], input: ["출고일", "출고 수량", "출고지"], now: "df2" }
   };
   function n3Soon(tab) {
     const x = N3_SOON[tab] || { base: [], input: [] };
@@ -7872,7 +7870,17 @@
   // 54~59: 묵주 입고 = 팀 '회수'와 같은 기록 (입고처 = 수도원 → 그 교육). 예전 완제품 기록은 '예전 기록(수도회 미정)'으로 따로
   async function n3FinIn(key, sub) {
     let f = await api(`/volunteer/fin/${key}`), dest = null;
-    const box = h("div", { class: "stack" }), view = sub === "mon" ? "mon" : "date";
+    const rosary = key === "rosary", home = rosary ? "df1" : "df2";
+    const box = h("div", { class: "stack" }), view = sub === "mon" && rosary ? "mon" : "date";
+    // 손십자가 입고: 지금 완제품 기록(vol_records, 입고 단계)을 그대로 씀 (입고처는 글자, 예: 대건상사)
+    const crossSheet = (x) => {
+      const date = h("input", { type: "date", value: x?.date || today() }), qty = h("input", { type: "number", min: "0", inputmode: "numeric", value: x?.qty ?? "" });
+      const name = h("input", { maxlength: "80", value: x?.name || "", placeholder: "예: 대건상사" }), note = h("input", { maxlength: "300", value: x?.note || "" });
+      opsSheet(x ? "입고 고치기" : "손십자가 입고 적기", [h("div", { class: "row2" }, [field("입고일", date), field("입고 수량", qty, "입고하면 검수 대기로 넘어가요")]), field("입고처 (선택)", name), field("메모 (선택)", note)], {
+        save: async () => { const r = await apiAsk(x ? `/volunteer/records/${x.id}` : "/volunteer/records", { method: x ? "PATCH" : "POST", body: { itemId: f.group.id, kind: "recovery", stage: "in", date: date.value, name: name.value, qty: qty.value, note: note.value } }); if (!r) return false; toast("저장했어요."); await reload(); },
+        del: x?.canEdit ? async () => { if (!confirm("이 입고 기록을 지울까요?")) return false; const r = await apiAsk(`/volunteer/records/${x.id}`, { method: "DELETE" }); if (!r) return false; await reload(); } : null
+      });
+    };
     const reload = async () => { f = await api(`/volunteer/fin/${key}`); draw(); };
     const sheet = async (x) => {
       dest = dest || (await api("/volunteer/dest-options"));
@@ -7895,17 +7903,18 @@
       });
     };
     const draw = () => {
-      const seg = h("nav", { class: "seg ops-tabs", "aria-label": "입고 보기" }, [["date", "날짜별"], ["mon", "수도원별"]].map(([k, t]) => h("a", { class: "seg__link" + (k === view ? " is-active" : ""), href: `#/df1${k === "mon" ? "/mon" : ""}`, "aria-current": k === view ? "page" : null, text: t })));
+      const seg = rosary ? h("nav", { class: "seg ops-tabs", "aria-label": "입고 보기" }, [["date", "날짜별"], ["mon", "수도원별"]].map(([k, t]) => h("a", { class: "seg__link" + (k === view ? " is-active" : ""), href: `#/${home}${k === "mon" ? "/mon" : ""}`, "aria-current": k === view ? "page" : null, text: t }))) : null;
       fill(box,
-        finTop(f, [["총 입고량 (회수량)", "in"], ["검수 대기", "waitInspect", (n) => n < 0]]),
-        f.canEdit ? h("div", { class: "actions actions--start" }, h("button", { class: "btn btn--primary btn--sm", type: "button", onclick: () => quiet(sheet(null)) }, [icon("plus"), "입고 적기"])) : null,
+        finTop(f, [[rosary ? "총 입고량 (회수량)" : "총 입고량", "in"], ["검수 대기", "waitInspect", (n) => n < 0]]),
+        f.canEdit ? h("div", { class: "actions actions--start" }, h("button", { class: "btn btn--primary btn--sm", type: "button", onclick: () => (rosary ? quiet(sheet(null)) : crossSheet(null)) }, [icon("plus"), "입고 적기"])) : null,
         seg,
+        !rosary ? opsCards(f.inRecords, (r) => withRef(opsCard(r.canEdit && f.canEdit ? () => crossSheet(r) : null, [opsTop(`${vmDay(r.date)}${r.name ? ` · ${r.name}` : ""}`, `${fmtN(r.qty)}개`), opsTags(r.author ? opsTag(`입력 ${r.author}`) : null), r.note ? h("span", { class: "vm-card__note small", text: r.note }) : null]), `fin:${r.id}`), "아직 입고 기록이 없어요.") :
         view === "mon"
           ? (f.byMonastery.length ? h("div", { class: "card table-wrap" }, h("table", { class: "table" }, [h("thead", {}, h("tr", {}, ["수도원", "입고", "검수", "검수 대기"].map((t) => h("th", { text: t })))),
             h("tbody", {}, f.byMonastery.filter((m) => m.in || m.checked).map((m) => h("tr", {}, [h("td", { text: m.monastery }), h("td", { class: "num", text: fmtN(m.in) }), h("td", { class: "num", text: fmtN(m.checked) }), h("td", { class: "num", text: fmtN(m.in - m.checked) })])))])) : h("div", { class: "card empty", text: "아직 입고 기록이 없어요." }))
           : opsCards(f.recovery, (x) => opsCard(f.canEdit ? () => quiet(sheet(x)) : null, [opsTop(`${vmDay(x.date)} · ${x.monastery}`, `${fmtN(x.qty)}개`), opsLine([RECOVERY_METHOD[x.method] !== "-" ? RECOVERY_METHOD[x.method] : "", x.shipmentId ? "택배 도착으로 생김" : ""].filter(Boolean).join(" · ")), opsTags(finWho(x)), x.note ? h("span", { class: "vm-card__note small", text: x.note }) : null]), "아직 입고 기록이 없어요."),
-        f.legacy.length ? h("details", { class: "card n3-old" }, [h("summary", { text: `예전 기록 (수도회 미정) ${f.legacy.length}건 · 합계에 안 들어가요` }),
-          opsHint("예전 '완제품 관리'에 적은 기록이에요. 수도원을 모르는 물량이라 위 합계와 검수 대기에 넣지 않아요. 나중에 다시 적을 거면 여기서 지워도 돼요."),
+        f.legacy.length ? h("details", { class: "card n3-old" }, [h("summary", { text: rosary ? `예전 기록 (수도회 미정) ${f.legacy.length}건 · 합계에 안 들어가요` : `예전 단계 기록 (검수완료·패키징·출고) ${f.legacy.length}건 · 합계에 안 들어가요` }),
+          opsHint(rosary ? "예전 '완제품 관리'에 적은 기록이에요. 수도원을 모르는 물량이라 위 합계와 검수 대기에 넣지 않아요. 나중에 다시 적을 거면 여기서 지워도 돼요." : "예전 '제품 관리'에서 단계를 골라 적은 기록이에요. 지금은 검수·패키징·출고를 각 화면에서 적어서 여기 숫자는 합계에 넣지 않아요."),
           opsCards(f.legacy, (r) => withRef(opsCard(null, [opsTop(`${vmDay(r.date)} · ${{ in: "입고", checked: "검수완료", packed: "패키징 완료", out: "출고" }[r.stage] || "입고"}`, `${fmtN(r.qty)}개`), opsLine([r.name, r.note].filter(Boolean).join(" · ")), opsTags(r.author ? opsTag(`입력 ${r.author}`) : null),
             r.canEdit ? h("span", { class: "actions actions--start" }, h("button", { class: "btn btn--danger-outline btn--sm", type: "button", text: "지우기", onclick: async () => { if (!confirm(`${r.date} ${fmtN(r.qty)}개 예전 기록을 지울까요? 되돌릴 수 없어요.`)) return; const x = await act(() => apiAsk(`/volunteer/records/${r.id}`, { method: "DELETE" })); if (x) { toast("지웠어요."); await reload(); } } })) : null]), `fin:${r.id}`), "")]) : null);
     };
@@ -7972,6 +7981,9 @@
       case "df1": return n3FinIn("rosary", sub);
       case "n3-r-pack": return n3FinMoves("rosary", "pack", sub);
       case "n3-r-out": return n3FinMoves("rosary", "out", sub);
+      case "df2": return n3FinIn("cross", sub);
+      case "n3-c-pack": return n3FinMoves("cross", "pack", sub);
+      case "n3-c-out": return n3FinMoves("cross", "out", sub);
       default: return N3_SOON[tab] ? n3Soon(tab) : stepScreen(tab);
     }
   }

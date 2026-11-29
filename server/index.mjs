@@ -3465,7 +3465,7 @@ function finOut(g, key, user) {
   const il = insertLedger();
   return {
     group: { id: g.id, name: g.name }, sum: s, canEdit, isAdmin: user.role === "admin",
-    recovery, legacy: rosary ? recs.map((r) => volRecordOut(r, user)) : [], inRecords: rosary ? [] : inList.map((r) => volRecordOut(r, user)),
+    recovery, legacy: (rosary ? recs : recs.filter((r) => (r.stage || "in") !== "in")).map((r) => volRecordOut(r, user)), inRecords: rosary ? [] : inList.map((r) => volRecordOut(r, user)),
     inspections: ins.map((x) => ({ id: x.id, date: x.date, stage: x.stage, source: x.source, monastery: x.monastery, checkedQty: x.checkedQty, defectTotal: x.defectTotal, defects: x.defects, rework: x.rework, author: x.author,
       rechecked: rc.filter((r) => r.inspection_id === x.id).reduce((a, r) => a + r.checked_qty, 0) })),
     rechecks: rc.map((r) => ({ id: r.id, inspectionId: r.inspection_id, date: r.date, checkedQty: r.checked_qty, failQty: r.fail_qty, note: r.note, author: r.author || "", canEdit: user.role === "admin" || r.created_by === user.id })),

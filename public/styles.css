@@ -2446,3 +2446,6 @@ button.tl-moved__title { cursor: pointer; }
 /* 검수 목록 필터(팀·부서·관리자 같은 틀): 넓은 화면에서는 '시작일 ~ 끝일'을 한 줄로. 휴대폰은 그대로 (한 줄씩) */
 @media (min-width: 641px) { .filters input[type="date"] { width: auto; flex: 0 0 auto; height: 32px; font-size: 13px; border-radius: 8px; } }
 .vol-visits__moves { display: block; font-size: 11px; color: var(--primary); white-space: nowrap; }
+/* 새 메뉴: 접어 둔 예전 기록 (합계에 안 들어감) */
+.n3-old { padding: 12px 14px; display: grid; gap: 10px; }
+.n3-old > summary { cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--ink-2); }

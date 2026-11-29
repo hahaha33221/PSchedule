@@ -139,7 +139,7 @@ const sfx = (steps) => (steps === "nav3" ? "3" : steps ? "" : "0"), tag = (steps
 
 /* ---- 볼 화면: 주소와 눌러 열 것(글자) ---- */
 const TEAM = ["thome", "alerts", "tcal", "tedu1", "tedu2", "tmake1", "tmake2", "tins1", "tins2", "tins3", "tins4", "tins5", "vschedule", "tissues", "vboard", `vboard/${bp}`, "vnotices", "vcontacts"];
-const DEPT3 = ["vhome", "n3-thread-in", "n3-cut-in", "n3-cross-in", "ds1", "n3-thread-out", "n3-cut-out", "n3-cross-out", "df1", "df1/mon", "n3-r-ins", "n3-r-ins/bad", "n3-r-ins/re", "n3-r-pack", "n3-r-pack/mon", "n3-r-pack/ins", "n3-r-out", "n3-r-out/mon", "df2", "n3-c-ins", "n3-c-ins/bad", "n3-c-pack", "n3-c-out", "dr1", "ds3", "dr2", "ds2", "vcontacts", "vissues"]; // vissues: 새 메뉴에는 없지만 주소로는 열림
+const DEPT3 = ["vhome", "n3-thread-in", "n3-cut-in", "n3-cross-in", "ds1", "n3-thread-out", "n3-cut-out", "n3-cross-out", "df1", "df1/mon", "n3-r-ins", "n3-r-ins/bad", "n3-r-ins/re", "n3-r-pack", "n3-r-pack/mon", "n3-r-pack/ins", "n3-r-out", "n3-r-out/mon", "df2", "n3-c-ins", "n3-c-ins/bad", "n3-c-ins/re", "n3-c-pack", "n3-c-pack/ins", "n3-c-out", "dr1", "ds3", "dr2", "ds2", "vcontacts", "vissues"]; // vissues: 새 메뉴에는 없지만 주소로는 열림
 const DEPT = ["vhome", "alerts", "dr1", "dr2", "ds1", "ds2", "ds3", "df1", "df2", "vcontacts", "vtraining", "vissues", "vboard", "vnotices"];
 const OPS = ["dash", "mon", "ship-in", "ship-out", "stock", "cut", "buy", "contacts", "groups", "criteria", "duties"].map((k) => `ops/${k}`);
 const STAFF = ["today", `today/${day(1)}`, `today/${day(2)}`, `today/${day(6)}`, "dashboard", "tasks", "meetings", "memos", "projects", `projects/${pj}`, "stock", `stock/${led.ledger.id}`, "alerts", "notices", "orgchart", "contacts"];
@@ -234,6 +234,13 @@ const note = (key, w, list) => { for (const p of new Set(list)) { const k = `${k
   await post("/volunteer/fin/rosary/out", { date: day(0), qty: 60, dest: "시험 행사장 이름이 아주 긴 경우", monasteryId: mid, confirmed: true });
   const fs = (await call("/volunteer/fin/rosary")).sum;
   if (recSt !== 201 || fs.packed !== 150 || fs.out !== 60 || fs.canOut !== 90 || fs.rechecked !== 20 || fs.waitPack !== fs.pass - 150) note("완제품 묵주 흐름(새 메뉴)", 0, [`입고 ${recSt} · ${JSON.stringify(fs)}`]);
+  // 완제품(2단계 C, 손십자가): 입고 = 완제품 기록(입고 단계), 검수는 위의 손십자가 검수(60개), 패키징·출고는 묵주와 같은 표에 묶음만 손십자가
+  const crIn = await st("/volunteer/records", "POST", { itemId: cross, kind: "recovery", stage: "in", date: day(0), name: "시험 입고처", qty: 100, confirmed: true });
+  await post("/volunteer/records", { itemId: cross, kind: "recovery", stage: "packed", date: day(-5), name: "", qty: 7, confirmed: true }); // 예전 단계 기록 (합계에 안 들어감)
+  await post("/volunteer/fin/cross/pack", { date: day(0), qty: 30, insertOptionId: io[1].id, insertQty: 30, confirmed: true });
+  await post("/volunteer/fin/cross/out", { date: day(0), qty: 10, dest: "시험 판매처", confirmed: true });
+  const cs = (await call("/volunteer/fin/cross")).sum;
+  if (crIn !== 201 || cs.in < 100 || cs.checked !== 60 || cs.waitInspect !== cs.in - 60 || cs.packed !== 30 || cs.canOut !== 20) note("완제품 손십자가 흐름(새 메뉴)", 0, [`입고 ${crIn} · ${JSON.stringify(cs)}`]);
   if (on[0] !== 200 || on[1] !== 400 || on[2] !== 403) note("부서 봉사자 검수 API(새 메뉴 켬)", 0, [`보기 ${on[0]} · 적기 ${on[1]}(빈 값이면 400) · 다른 팀 API ${on[2]}`]);
 }
 const shot = async (file) => { if (!SHOTS) return; mkdirSync(SHOTS, { recursive: true }); if (FOCUS) { await ev(`document.querySelector(${JSON.stringify(FOCUS)})?.scrollIntoView({ block: "start" }); scrollBy(0, -64); 1`); await sleep(150); } const r = await cdp("Page.captureScreenshot", { format: "jpeg", quality: 60 }); writeFileSync(join(SHOTS, `${file.replace(/[^\w가-힣.-]+/g, "_")}.jpg`), Buffer.from(r.data, "base64")); };
