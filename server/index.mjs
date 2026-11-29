@@ -3396,7 +3396,8 @@ const changeText = (label, a, b) => (String(a ?? "") === String(b ?? "") ? null 
    묵주십자가·자른실 출고를 수도원의 교육에 이으면 그 교육의 십자가 출고(cross_qty)·실 출고(thread_qty)에 더함 (고치거나 지우면 다시 뺌) */
 /* ---- 새 메뉴 완제품 (묵주·손십자가) ----
    입고: 묵주 = 팀 '회수'(team_recovery), 손십자가 = 완제품 기록(vol_records 손십자가 묶음, 입고 단계). 묵주의 예전 완제품 기록(vol_records)은 '예전 기록(수도회 미정)'으로 따로, 합계에 안 넣음
-   검수 = 검수 기록(그 묶음), 합격 = 검수 수량 − 불량. 불합격 대기 = 불량 − 재검수 수량. 재검수 합격(= 재검수 − 재불합격)도 합격에 더함
+   검수 = 검수 기록(그 묶음) 중 조직위 검수(2차 외부 봉사자 · 3차 부서 봉사자)만 셈. 1차(수도회 자체)는 기록으로만 보이고 숫자에 안 넣음
+   합격 = 검수 수량 − 불량. 불합격 대기 = 불량 − 재검수 수량. 재검수 합격(= 재검수 − 재불합격)도 합격에 더함
    패키징 대기 = 합격 − 패키징, 출고 가능 = 패키징 − 출고 */
 function finGroup(key) {
   const name = key === "cross" ? "손십자가" : VOLUNTEER_GROUP;
@@ -3407,6 +3408,7 @@ const insertLedger = () => db.prepare("SELECT * FROM stock_ledgers WHERE name LI
 function recheckIn(b, g, old) {
   const x = db.prepare("SELECT * FROM inspections WHERE id = ? AND item_id = ?").get(Number(b.inspectionId), g.id);
   if (!x) throw bad("다시 검수할 검수 기록을 골라 주세요.");
+  if (x.stage === 1) throw bad("1차(수도회 자체) 검수는 기록으로만 남아서 재검수를 적을 수 없어요.");
   if (!isDate(b.date)) throw bad("검수일을 확인해 주세요.");
   const checked = teamQty(b.checkedQty, "재검수 수량") || 0, fail = teamQty(b.failQty, "불합격 수량") || 0;
   if (!checked) throw bad("재검수 수량을 적어 주세요.");
@@ -3448,7 +3450,9 @@ function finOut(g, key, user) {
   const recovery = rosary ? q.teamRecoveries.all().map((x) => { const mon = monOf(x.schedule_id); return { id: x.id, scheduleId: x.schedule_id, monasteryId: mon?.id ?? null, monastery: mon?.name || x.org_title.split(" · ").pop(), date: x.date, qty: x.qty, method: x.method, note: x.note, shipmentId: x.shipment_id ?? null, author: x.author || "", mine: !!user && x.created_by === user.id }; }) : [];
   const inList = rosary ? recovery : recs.filter((r) => (r.stage || "in") === "in");
   const sum = (l, k = "qty") => l.reduce((a, x) => a + (x[k] || 0), 0);
-  const checked = sum(ins, "checkedQty"), badN = sum(ins, "defectTotal"), rcChecked = sum(rc, "checked_qty"), rcFail = sum(rc, "fail_qty");
+  // 숫자는 조직위 검수(2·3차)만. 1차(수도회 자체)는 목록에만
+  const org = ins.filter((x) => x.stage !== 1), orgIds = new Set(org.map((x) => x.id)), rcOrg = rc.filter((r) => orgIds.has(r.inspection_id));
+  const checked = sum(org, "checkedQty"), badN = sum(org, "defectTotal"), rcChecked = sum(rcOrg, "checked_qty"), rcFail = sum(rcOrg, "fail_qty");
   const packed = sum(moves.filter((m) => m.kind === "pack")), outN = sum(moves.filter((m) => m.kind === "out")), inN = sum(inList);
   const pass = checked - badN + rcChecked - rcFail;
   const s = { in: inN, checked, waitInspect: inN - checked, bad: badN, rechecked: rcChecked, badWait: badN - rcChecked, recheckFail: rcFail, pass, packed, waitPack: pass - packed, out: outN, canOut: packed - outN };
@@ -3458,15 +3462,15 @@ function finOut(g, key, user) {
   const byMon = new Map(), at = (id, name) => { const k = id ?? 0; if (!byMon.has(k)) byMon.set(k, { monasteryId: id ?? null, monastery: name || "수도원 미정", in: 0, checked: 0, bad: 0, rechecked: 0, packed: 0, out: 0 }); return byMon.get(k); };
   if (rosary) {
     for (const r of recovery) at(r.monasteryId, r.monastery).in += r.qty;
-    for (const x of ins) { const b = at(x.monasteryId, x.monastery); b.checked += x.checkedQty; b.bad += x.defectTotal; }
-    for (const r of rc) { const x = ins.find((i) => i.id === r.inspection_id); at(x?.monasteryId, x?.monastery).rechecked += r.checked_qty; }
+    for (const x of org) { const b = at(x.monasteryId, x.monastery); b.checked += x.checkedQty; b.bad += x.defectTotal; }
+    for (const r of rcOrg) { const x = ins.find((i) => i.id === r.inspection_id); at(x?.monasteryId, x?.monastery).rechecked += r.checked_qty; }
     for (const m of moves) at(m.monastery_id, m.monastery)[m.kind === "pack" ? "packed" : "out"] += m.qty;
   }
   const il = insertLedger();
   return {
     group: { id: g.id, name: g.name }, sum: s, canEdit, isAdmin: user.role === "admin",
     recovery, legacy: (rosary ? recs : recs.filter((r) => (r.stage || "in") !== "in")).map((r) => volRecordOut(r, user)), inRecords: rosary ? [] : inList.map((r) => volRecordOut(r, user)),
-    inspections: ins.map((x) => ({ id: x.id, date: x.date, stage: x.stage, source: x.source, monastery: x.monastery, checkedQty: x.checkedQty, defectTotal: x.defectTotal, defects: x.defects, rework: x.rework, author: x.author,
+    inspections: ins.map((x) => ({ id: x.id, date: x.date, stage: x.stage, source: x.source, monastery: x.monastery, checkedQty: x.checkedQty, defectTotal: x.defectTotal, defects: x.defects, rework: x.rework, author: x.author, counted: x.stage !== 1,
       rechecked: rc.filter((r) => r.inspection_id === x.id).reduce((a, r) => a + r.checked_qty, 0) })),
     rechecks: rc.map((r) => ({ id: r.id, inspectionId: r.inspection_id, date: r.date, checkedQty: r.checked_qty, failQty: r.fail_qty, note: r.note, author: r.author || "", canEdit: user.role === "admin" || r.created_by === user.id })),
     moves: moves.map((m) => ({ id: m.id, kind: m.kind, date: m.date, qty: m.qty, monasteryId: m.monastery_id ?? null, monastery: m.monastery || "", dest: m.dest, insertOptionId: m.insert_option_id ?? null, insert: m.insert_name || "", insertQty: m.insert_qty ?? null, note: m.note, author: m.author || "", canEdit: user.role === "admin" || m.created_by === user.id })),

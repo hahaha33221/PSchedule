@@ -7830,8 +7830,10 @@
     }));
     let f = null; try { f = await api(`/volunteer/fin/${key}`); } catch (e) { /* 묶음이 없으면 숫자 없이 */ }
     const top = f ? h("div", { class: "vm-stats" }, [vmStat("총 검수", f.sum.checked), vmStat("검수 대기", f.sum.waitInspect, f.sum.waitInspect < 0), vmStat("합격", f.sum.pass), vmStat("불합격 대기", f.sum.badWait, f.sum.badWait > 0)]) : null;
+    const own = f ? f.inspections.filter((x) => !x.counted) : [];
+    const note1 = f && own.length ? opsHint(`숫자는 조직위 검수(2차 외부 봉사자 · 3차 부서 봉사자)만 세요. 1차(수도회 자체) 검수 ${own.length}건(${fmtN(own.reduce((a, x) => a + x.checkedQty, 0))}개)은 목록에 기록으로만 보여요.`) : null;
     const body = cur === "bad" ? await opsDefects({ group }) : cur === "re" ? (f ? n3Recheck(key, f) : [h("div", { class: "card empty", text: `'${group}' 묶음이 아직 없어요.` })]) : await teamInspect("records", { bare: true, waiting: group === "묵주", group });
-    return [top, seg, ...[].concat(body)];
+    return [top, note1, seg, ...[].concat(body)];
   }
   /* ---- 새 메뉴 완제품 (묵주·손십자가): 입고 · 불합격·재검수 · 패키징(삽지) · 출고. 숫자는 /volunteer/fin/{key} 에서 한 번에 ---- */
   const finTop = (f, list) => h("div", { class: "vm-stats" }, list.map(([t, k, warn]) => vmStat(t, f.sum[k], warn ? warn(f.sum[k]) : false)));
@@ -7842,7 +7844,7 @@
     let f = f0;
     const box = h("div", { class: "stack" });
     const sheet = (x, insp) => {
-      const pend = f.inspections.filter((i) => i.defectTotal - i.rechecked > 0 || i.id === x?.inspectionId);
+      const pend = f.inspections.filter((i) => (i.counted && i.defectTotal - i.rechecked > 0) || i.id === x?.inspectionId);
       const pickI = opsSel(pend.map((i) => [i.id, `${shortDate(i.date)} · ${i.monastery || i.source || "검수"} · 불합격 대기 ${fmtN(i.defectTotal - i.rechecked)}`]), x?.inspectionId ?? insp?.id ?? "", "다시 검수할 검수 기록");
       const date = h("input", { type: "date", value: x?.date || today() }), n = h("input", { type: "number", min: "0", inputmode: "numeric", value: x?.checkedQty ?? "" }), fail = h("input", { type: "number", min: "0", inputmode: "numeric", value: x?.failQty ?? "" });
       const note = h("textarea", { rows: "2", maxlength: "300" }, x?.note || "");
@@ -7852,7 +7854,7 @@
       });
     };
     const draw = () => {
-      const bad = f.inspections.filter((i) => i.defectTotal > 0);
+      const bad = f.inspections.filter((i) => i.counted && i.defectTotal > 0);
       fill(box,
         finTop(f, [["총 불합격", "bad"], ["불합격 대기", "badWait", (n) => n > 0], ["재검수", "rechecked"], ["재검수 불합격", "recheckFail"]]),
         f.canEdit ? h("div", { class: "actions actions--start" }, h("button", { class: "btn btn--primary btn--sm", type: "button", onclick: () => sheet(null) }, [icon("plus"), "재검수 적기"])) : null,

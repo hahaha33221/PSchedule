@@ -237,6 +237,10 @@ const note = (key, w, list) => { for (const p of new Set(list)) { const k = `${k
   // 완제품(2단계 C, 손십자가): 입고 = 완제품 기록(입고 단계), 검수는 위의 손십자가 검수(60개), 패키징·출고는 묵주와 같은 표에 묶음만 손십자가
   const crIn = await st("/volunteer/records", "POST", { itemId: cross, kind: "recovery", stage: "in", date: day(0), name: "시험 입고처", qty: 100, confirmed: true });
   await post("/volunteer/records", { itemId: cross, kind: "recovery", stage: "packed", date: day(-5), name: "", qty: 7, confirmed: true }); // 예전 단계 기록 (합계에 안 들어감)
+  // 1차(수도회 자체) 검수는 기록으로만: 숫자에 안 들어가고 재검수도 못 적음
+  const own1 = (await post("/admin/inspections", { itemId: cross, stage: 1, date: day(0), source: "시험 수도회 자체 검수", checkedQty: 50, defects: { [(await call("/team/inspections")).types[0]]: 5 } })).id;
+  const re1 = await st("/volunteer/fin/cross/recheck", "POST", { inspectionId: own1, date: day(0), checkedQty: 5, failQty: 0 });
+  if (re1 !== 400) note("1차 검수 재검수 막기(새 메뉴)", 0, [`상태 ${re1}`]);
   await post("/volunteer/fin/cross/pack", { date: day(0), qty: 30, insertOptionId: io[1].id, insertQty: 30, confirmed: true });
   await post("/volunteer/fin/cross/out", { date: day(0), qty: 10, dest: "시험 판매처", confirmed: true });
   const cs = (await call("/volunteer/fin/cross")).sum;
