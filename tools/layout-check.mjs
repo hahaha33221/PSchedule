@@ -139,7 +139,7 @@ const sfx = (steps) => (steps === "nav3" ? "3" : steps ? "" : "0"), tag = (steps
 
 /* ---- 볼 화면: 주소와 눌러 열 것(글자) ---- */
 const TEAM = ["thome", "alerts", "tcal", "tedu1", "tedu2", "tmake1", "tmake2", "tins1", "tins2", "tins3", "tins4", "tins5", "vschedule", "tissues", "vboard", `vboard/${bp}`, "vnotices", "vcontacts"];
-const DEPT3 = ["vhome", "n3-thread-in", "n3-cut-in", "n3-cross-in", "ds1", "n3-thread-out", "n3-cut-out", "n3-cross-out", "df1", "n3-r-ins", "n3-r-ins/bad", "n3-r-pack", "n3-r-out", "df2", "n3-c-ins", "n3-c-ins/bad", "n3-c-pack", "n3-c-out", "dr1", "ds3", "dr2", "ds2", "vcontacts", "vissues"]; // vissues: 새 메뉴에는 없지만 주소로는 열림
+const DEPT3 = ["vhome", "n3-thread-in", "n3-cut-in", "n3-cross-in", "ds1", "n3-thread-out", "n3-cut-out", "n3-cross-out", "df1", "df1/mon", "n3-r-ins", "n3-r-ins/bad", "n3-r-ins/re", "n3-r-pack", "n3-r-pack/mon", "n3-r-pack/ins", "n3-r-out", "n3-r-out/mon", "df2", "n3-c-ins", "n3-c-ins/bad", "n3-c-pack", "n3-c-out", "dr1", "ds3", "dr2", "ds2", "vcontacts", "vissues"]; // vissues: 새 메뉴에는 없지만 주소로는 열림
 const DEPT = ["vhome", "alerts", "dr1", "dr2", "ds1", "ds2", "ds3", "df1", "df2", "vcontacts", "vtraining", "vissues", "vboard", "vnotices"];
 const OPS = ["dash", "mon", "ship-in", "ship-out", "stock", "cut", "buy", "contacts", "groups", "criteria", "duties"].map((k) => `ops/${k}`);
 const STAFF = ["today", `today/${day(1)}`, `today/${day(2)}`, `today/${day(6)}`, "dashboard", "tasks", "meetings", "memos", "projects", `projects/${pj}`, "stock", `stock/${led.ledger.id}`, "alerts", "notices", "orgchart", "contacts"];
@@ -224,6 +224,16 @@ const note = (key, w, list) => { for (const p of new Set(list)) { const k = `${k
   const sh = (await call(`/volunteer/stock/${cutL}`)).moves.find((m) => m.id === cm.newMoveId)?.shipment;
   const ed = (await call(`/volunteer/projects/${pj}`)).visits?.find((v) => v.id === edu[0]);
   if (!sh || !ed || ed.threadMoves !== 400 || ed.crossMoves !== 120) note("재료 출고(새 메뉴)", 0, [`같이 보냄 ${!!sh} · 교육 실 ${ed?.threadMoves} 십자가 ${ed?.crossMoves}`]);
+  // 완제품(2단계 B, 묵주): 부서가 입고(=팀 회수) → 검수 → 재검수 → 삽지 대장 → 패키징(삽지) → 출고, 숫자가 이어지는지
+  const recSt = await st("/team/recovery", "POST", { scheduleId: edu[0], date: day(0), qty: 500, method: "visit", note: "시험 입고", confirmed: true });
+  const insId = (await post("/admin/inspections", { itemId: gid, stage: 3, date: day(0), source: "시험 수도원 검수", checkedQty: 400, defects: { [(await call("/team/inspections")).types[0]]: 30 } })).id;
+  await post("/volunteer/fin/rosary/recheck", { inspectionId: insId, date: day(0), checkedQty: 20, failQty: 4 });
+  await post("/volunteer/insert-ledger", { designs: "기본 삽지, 아주 긴 이름의 성탄 특별 삽지 디자인" });
+  const io = (await call("/volunteer/fin/rosary")).inserts.options;
+  await post("/volunteer/fin/rosary/pack", { date: day(0), qty: 150, monasteryId: mid, insertOptionId: io[0].id, confirmed: true });
+  await post("/volunteer/fin/rosary/out", { date: day(0), qty: 60, dest: "시험 행사장 이름이 아주 긴 경우", monasteryId: mid, confirmed: true });
+  const fs = (await call("/volunteer/fin/rosary")).sum;
+  if (recSt !== 201 || fs.packed !== 150 || fs.out !== 60 || fs.canOut !== 90 || fs.rechecked !== 20 || fs.waitPack !== fs.pass - 150) note("완제품 묵주 흐름(새 메뉴)", 0, [`입고 ${recSt} · ${JSON.stringify(fs)}`]);
   if (on[0] !== 200 || on[1] !== 400 || on[2] !== 403) note("부서 봉사자 검수 API(새 메뉴 켬)", 0, [`보기 ${on[0]} · 적기 ${on[1]}(빈 값이면 400) · 다른 팀 API ${on[2]}`]);
 }
 const shot = async (file) => { if (!SHOTS) return; mkdirSync(SHOTS, { recursive: true }); if (FOCUS) { await ev(`document.querySelector(${JSON.stringify(FOCUS)})?.scrollIntoView({ block: "start" }); scrollBy(0, -64); 1`); await sleep(150); } const r = await cdp("Page.captureScreenshot", { format: "jpeg", quality: 60 }); writeFileSync(join(SHOTS, `${file.replace(/[^\w가-힣.-]+/g, "_")}.jpg`), Buffer.from(r.data, "base64")); };

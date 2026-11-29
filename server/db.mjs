@@ -968,6 +968,37 @@ function addOpsTables2(db) {
   // 안전재고: 설계 컬럼에는 없지만 화면안의 '재고·보관'(미달 표시)과 대시보드에 필요해서 품목 열마다 둠 (비우면 안 봄)
   if (!has("stock_options", "safety_qty")) db.exec("ALTER TABLE stock_options ADD COLUMN safety_qty INTEGER");
   db.exec("CREATE INDEX IF NOT EXISTS stock_moves_ref ON stock_moves (ref_type, ref_id)");
+  // 새 메뉴(nav3) 완제품(묵주·손십자가): 재검수(불합격품을 다시 검수) · 패키징 · 출고. 묶음은 project_items(묵주·손십자가)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS fin_rechecks (
+      id            INTEGER PRIMARY KEY,
+      inspection_id INTEGER NOT NULL REFERENCES inspections(id) ON DELETE CASCADE,
+      date          TEXT NOT NULL,
+      checked_qty   INTEGER NOT NULL DEFAULT 0,
+      fail_qty      INTEGER NOT NULL DEFAULT 0,
+      note          TEXT NOT NULL DEFAULT '',
+      created_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS fin_rechecks_insp ON fin_rechecks (inspection_id);
+    CREATE TABLE IF NOT EXISTS fin_moves (
+      id               INTEGER PRIMARY KEY,
+      item_id          INTEGER NOT NULL REFERENCES project_items(id) ON DELETE CASCADE,
+      kind             TEXT NOT NULL CHECK (kind IN ('pack', 'out')),
+      date             TEXT NOT NULL,
+      qty              INTEGER NOT NULL DEFAULT 0,
+      monastery_id     INTEGER REFERENCES monasteries(id) ON DELETE SET NULL,
+      dest             TEXT NOT NULL DEFAULT '',
+      insert_option_id INTEGER REFERENCES stock_options(id) ON DELETE SET NULL,
+      insert_qty       INTEGER,
+      note             TEXT NOT NULL DEFAULT '',
+      created_by       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at       TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at       TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS fin_moves_item ON fin_moves (item_id, kind);
+  `);
   // 새 메뉴(nav3) 재료 출고: 출고처 · 받는 수도원과 그 교육 · 받는 사람 · 보낸 택배 (빈 칸만 더함, 예전 출고는 dest '' = 외부 (예전 기록))
   if (!has("stock_moves", "dest")) db.exec("ALTER TABLE stock_moves ADD COLUMN dest TEXT NOT NULL DEFAULT ''"); // monastery 수도원 · cut 내부 실커팅 · team 팀 봉사자 · ext 외부
   if (!has("stock_moves", "dest_monastery_id")) db.exec("ALTER TABLE stock_moves ADD COLUMN dest_monastery_id INTEGER REFERENCES monasteries(id) ON DELETE SET NULL");

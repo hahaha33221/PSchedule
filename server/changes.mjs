@@ -64,6 +64,8 @@ const SPECS = (db) => {
     { re: /^\/api\/projects\/(\d+)\/items$/, table: "project_items", create: true, topic: "proj", title: (r) => r.name, scope: (r) => r.project_id, ref: (r) => r.project_id, labels: {} },
     { re: /^\/api\/project-items\/(\d+)$/, table: "project_items", topic: "proj", title: (r) => r.name, scope: (r) => r.project_id, ref: (r) => r.project_id, labels: { name: "이름", status: ["상태", { none: "미정", idea: "아이디어", review: "검토", doing: "진행", fixed: "확정", hold: "보류", done: "완료" }], due_date: "마감일", assignee_id: ["담당자", HIDE], note: ["메모", HIDE] } },
     move(/^\/api\/(?:volunteer\/)?stock-moves\/(\d+)$/), { ...move(/^\/api\/(?:volunteer\/)?stock\/(\d+)\/moves$/), create: true },
+    { re: /^\/api\/volunteer\/fin\/(?:rosary|cross)\/(?:pack|out)(?:\/(\d+))?$/, table: "fin_moves", topic: (r) => (r.kind === "pack" ? "pack" : "fout"), title: (r) => `${one("SELECT name FROM project_items WHERE id = ?", r.item_id)?.name || "완제품"} ${r.kind === "pack" ? "패키징" : "출고"} ${r.date}`, scope: (r) => r.item_id, labels: { qty: "수량", date: "날짜", dest: "출고지", insert_qty: "삽지", note: ["비고", HIDE] } },
+    { re: /^\/api\/volunteer\/fin\/(?:rosary|cross)\/recheck(?:\/(\d+))?$/, table: "fin_rechecks", topic: "recheck", title: (r) => `재검수 ${r.date}`, scope: (r) => one("SELECT item_id FROM inspections WHERE id = ?", r.inspection_id)?.item_id ?? null, labels: { checked_qty: "재검수 수량", fail_qty: "불합격", date: "검수일", note: ["비고", HIDE] } },
     { re: /^\/api\/volunteer\/records(?:\/(\d+))?$/, table: "vol_records", topic: "fin", title: (r) => `${one("SELECT name FROM project_items WHERE id = ?", r.item_id)?.name || "완제품"} ${STAGE[r.stage] || ""} ${r.date}`, scope: (r) => r.item_id, labels: { stage: ["단계", STAGE], qty: "수량", date: "날짜", name: ["장소", HIDE], note: ["메모", HIDE] } },
     { re: /^\/api\/board(?:\/(\d+))?$/, table: "board_posts", topic: "board", title: (r) => r.title, skip: (r) => !!r.secret, labels: { title: "제목", secret: ["비밀글", YN], body: ["내용", HIDE] }, purge: (r) => r.secret }, // 비밀글로 바꾸거나 비밀글을 지우면 지난 알림도 지움
     { re: /^\/api\/board\/(\d+)\/comments$/, table: "board_comments", create: true, topic: "board", title: (r) => `${one("SELECT title FROM board_posts WHERE id = ?", r.post_id)?.title || "글"} 댓글`, ref: (r) => r.post_id, skip: (r) => !!one("SELECT secret FROM board_posts WHERE id = ?", r.post_id)?.secret, labels: {} },
@@ -158,6 +160,9 @@ export const TOPICS = {
   shifts: { label: "검수 봉사일", team: "tins2", team0: "tinsp", admin: "volunteers", link: "volunteers/team" },
   need: { label: "필요 인원", team: "thome", team0: "thome", admin: "volunteers", link: "volunteers/team" },
   inspect: { label: "검수", team: "tins3", team0: "tinsp", admin: "volunteers", link: "volunteers/inspect" },
+  recheck: { label: "재검수", admin: "volunteers", link: "volunteers/inspect" }, // 새 메뉴(nav3)에서만: 부서 메뉴는 changeView 에서 정함
+  pack: { label: "패키징", admin: "volunteers", link: "volunteers/records" },
+  fout: { label: "완제품 출고", admin: "volunteers", link: "volunteers/records" },
   defect: { label: "불량 처리", team: "tins4", team0: "tinsp", admin: "volunteers", link: "volunteers/inspect" },
   daily: { label: "하루 봉사 기록", team: "tins5", team0: "tinsp", admin: "volunteers", link: "volunteers/team" },
   issue: { label: "이슈", team: "tissues", team0: "tissues", dept: "vissues", admin: "volunteers", link: "volunteers/team" },

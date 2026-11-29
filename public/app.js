@@ -7749,8 +7749,6 @@
   const stepsOn = () => !!state.volPreview || volOn("steps2") || volOn("nav3");
   // 아직 없는 화면: 엑셀에 적힌, 만들 때 들어갈 내용
   const N3_SOON = {
-    "n3-r-pack": { base: ["총 패키징 수량 (패키징 대기 수량과 함께)", "날짜별 · 수도원별 패키징 기록", "삽지 재고 · 디자인"], input: ["패키징 날짜", "수도원별 패키징 수량 (저장하면 출고 가능 수량으로)"], now: "df1" },
-    "n3-r-out": { base: ["총 출고량 · 현 출고 가능 수량", "날짜별 · 수도원별 출고 기록"], input: ["출고일", "출고 수량", "출고지"], now: "df1" },
     "n3-c-pack": { base: ["총 패키징 수량 (패키징 대기 수량과 함께)", "날짜별 패키징 기록", "삽지 재고 · 디자인"], input: ["패키징 날짜", "패키징 수량"], now: "df2" },
     "n3-c-out": { base: ["총 출고량 · 현 출고 가능 수량", "날짜별 출고 기록"], input: ["출고일", "출고 수량", "출고지"], now: "df2" }
   };
@@ -7827,12 +7825,139 @@
   }
   // 완제품 › 묵주·손십자가 › 검수: 팀 봉사자와 같은 검수 기록. 탭: 검수 입력 · 불량 처리
   async function n3Inspect(tab, sub) {
-    const group = tab === "n3-c-ins" ? "손십자가" : "묵주", bad = sub === "bad";
-    const seg = h("nav", { class: "seg ops-tabs", "aria-label": `${group} 검수` }, [["", "검수 입력"], ["bad", "불량 처리"]].map(([k, t]) => {
-      const on = (k === "bad") === bad;
+    const group = tab === "n3-c-ins" ? "손십자가" : "묵주", key = tab === "n3-c-ins" ? "cross" : "rosary", cur = ["bad", "re"].includes(sub) ? sub : "";
+    const seg = h("nav", { class: "seg ops-tabs", "aria-label": `${group} 검수` }, [["", "검수 입력"], ["bad", "불량 처리"], ["re", "불합격·재검수"]].map(([k, t]) => {
+      const on = k === cur;
       return h("a", { class: "seg__link" + (on ? " is-active" : ""), href: `#/${tab}${k ? `/${k}` : ""}`, "aria-current": on ? "page" : null, text: t });
     }));
-    return [seg, ...[].concat(bad ? await opsDefects({ group }) : await teamInspect("records", { bare: true, waiting: group === "묵주", group }))];
+    let f = null; try { f = await api(`/volunteer/fin/${key}`); } catch (e) { /* 묶음이 없으면 숫자 없이 */ }
+    const top = f ? h("div", { class: "vm-stats" }, [vmStat("총 검수", f.sum.checked), vmStat("검수 대기", f.sum.waitInspect, f.sum.waitInspect < 0), vmStat("합격", f.sum.pass), vmStat("불합격 대기", f.sum.badWait, f.sum.badWait > 0)]) : null;
+    const body = cur === "bad" ? await opsDefects({ group }) : cur === "re" ? (f ? n3Recheck(key, f) : [h("div", { class: "card empty", text: `'${group}' 묶음이 아직 없어요.` })]) : await teamInspect("records", { bare: true, waiting: group === "묵주", group });
+    return [top, seg, ...[].concat(body)];
+  }
+  /* ---- 새 메뉴 완제품 (묵주·손십자가): 입고 · 불합격·재검수 · 패키징(삽지) · 출고. 숫자는 /volunteer/fin/{key} 에서 한 번에 ---- */
+  const finTop = (f, list) => h("div", { class: "vm-stats" }, list.map(([t, k, warn]) => vmStat(t, f.sum[k], warn ? warn(f.sum[k]) : false)));
+  const finWho = (x) => (x.author ? opsTag(`입력 ${x.author}`) : null);
+  const withRef = (el, ref) => { el.dataset.ref = ref; return el; }; // 알림에서 눌러 오면 그 카드로
+  // 70~76: 불합격 현황(전체·수도원별)과 재검수 (불합격 수량을 다시 검수, 합격하면 패키징 대기로)
+  function n3Recheck(key, f0) {
+    let f = f0;
+    const box = h("div", { class: "stack" });
+    const sheet = (x, insp) => {
+      const pend = f.inspections.filter((i) => i.defectTotal - i.rechecked > 0 || i.id === x?.inspectionId);
+      const pickI = opsSel(pend.map((i) => [i.id, `${shortDate(i.date)} · ${i.monastery || i.source || "검수"} · 불합격 대기 ${fmtN(i.defectTotal - i.rechecked)}`]), x?.inspectionId ?? insp?.id ?? "", "다시 검수할 검수 기록");
+      const date = h("input", { type: "date", value: x?.date || today() }), n = h("input", { type: "number", min: "0", inputmode: "numeric", value: x?.checkedQty ?? "" }), fail = h("input", { type: "number", min: "0", inputmode: "numeric", value: x?.failQty ?? "" });
+      const note = h("textarea", { rows: "2", maxlength: "300" }, x?.note || "");
+      opsSheet(x ? "재검수 고치기" : "재검수 적기", [field("검수 기록", pickI), field("검수일", date), h("div", { class: "row2" }, [field("재검수 수량", n), field("그래도 불합격", fail, "나머지는 합격 → 패키징 대기")]), opsHint(`검수자는 적는 계정(${state.user.name})으로 남아요.`), field("비고 (선택)", note)], {
+        save: async () => { const r = await apiAsk(`/volunteer/fin/${key}/recheck${x ? `/${x.id}` : ""}`, { method: x ? "PATCH" : "POST", body: { inspectionId: pickI.value, date: date.value, checkedQty: n.value, failQty: fail.value, note: note.value } }); if (!r) return false; f = r; toast("저장했어요."); draw(); },
+        del: x?.canEdit ? async () => { if (!confirm("이 재검수 기록을 지울까요?")) return false; f = await api(`/volunteer/fin/${key}/recheck/${x.id}`, { method: "DELETE" }); draw(); } : null
+      });
+    };
+    const draw = () => {
+      const bad = f.inspections.filter((i) => i.defectTotal > 0);
+      fill(box,
+        finTop(f, [["총 불합격", "bad"], ["불합격 대기", "badWait", (n) => n > 0], ["재검수", "rechecked"], ["재검수 불합격", "recheckFail"]]),
+        f.canEdit ? h("div", { class: "actions actions--start" }, h("button", { class: "btn btn--primary btn--sm", type: "button", onclick: () => sheet(null) }, [icon("plus"), "재검수 적기"])) : null,
+        key === "rosary" && f.byMonastery.some((m) => m.bad) ? h("section", { class: "stack stack--sm" }, [h("h2", { class: "card__title", text: "수도원별 불합격 현황" }), h("div", { class: "card table-wrap" }, h("table", { class: "table" }, [
+          h("thead", {}, h("tr", {}, ["수도원", "검수", "불합격", "재검수", "불합격 대기"].map((t) => h("th", { text: t })))),
+          h("tbody", {}, f.byMonastery.filter((m) => m.bad).map((m) => h("tr", {}, [h("td", { text: m.monastery }), h("td", { class: "num", text: fmtN(m.checked) }), h("td", { class: "num", text: fmtN(m.bad) }), h("td", { class: "num", text: fmtN(m.rechecked) }), h("td", { class: "num", text: fmtN(m.bad - m.rechecked) })])))]))]) : null,
+        h("h2", { class: "card__title", text: `불합격이 있는 검수 ${bad.length}건` }),
+        opsCards(bad, (i) => opsCard(f.canEdit && i.defectTotal - i.rechecked > 0 ? () => sheet(null, i) : null, [opsTop(`${shortDate(i.date)} · ${i.monastery || i.source || "검수"}`, `대기 ${fmtN(i.defectTotal - i.rechecked)}`), opsLine(`불합격 ${fmtN(i.defectTotal)} · 재검수 ${fmtN(i.rechecked)}${i.rework ? ` · ${REWORK_LABEL[i.rework]}` : ""}`), opsTags(i.author ? opsTag(`검수 ${i.author}`) : null)]), "불합격이 나온 검수가 없어요."),
+        f.rechecks.length ? h("h2", { class: "card__title", text: `재검수 기록 ${f.rechecks.length}건` }) : null,
+        f.rechecks.length ? opsCards(f.rechecks, (x) => withRef(opsCard(x.canEdit ? () => sheet(x) : null, [opsTop(vmDay(x.date), `${fmtN(x.checkedQty)}개`), opsLine(`합격 ${fmtN(x.checkedQty - x.failQty)} · 불합격 ${fmtN(x.failQty)}`), opsTags(finWho(x)), x.note ? h("span", { class: "vm-card__note small", text: x.note }) : null]), `recheck:${x.id}`), "") : null);
+    };
+    draw();
+    return [box];
+  }
+  // 54~59: 묵주 입고 = 팀 '회수'와 같은 기록 (입고처 = 수도원 → 그 교육). 예전 완제품 기록은 '예전 기록(수도회 미정)'으로 따로
+  async function n3FinIn(key, sub) {
+    let f = await api(`/volunteer/fin/${key}`), dest = null;
+    const box = h("div", { class: "stack" }), view = sub === "mon" ? "mon" : "date";
+    const reload = async () => { f = await api(`/volunteer/fin/${key}`); draw(); };
+    const sheet = async (x) => {
+      dest = dest || (await api("/volunteer/dest-options"));
+      const mon = opsSel(dest.monasteries.filter((m) => m.schedules.length).map((m) => [m.id, m.name]), x?.monasteryId ?? "", "입고처 (수도원) 고르기"), sch = h("select", { "aria-label": "교육" });
+      const info = h("p", { class: "muted small" });
+      const sync = () => {
+        const list = dest.monasteries.find((m) => String(m.id) === mon.value)?.schedules || [], keep = sch.value || (x ? String(x.scheduleId) : "");
+        sch.replaceChildren(...list.map((s2) => h("option", { value: String(s2.id), text: `${s2.date} · 요청 ${s2.qty == null ? "-" : fmtN(s2.qty)}` })));
+        sch.value = list.some((s2) => String(s2.id) === keep) ? keep : list[0] ? String(list[0].id) : "";
+        const m = f.byMonastery.find((b) => String(b.monasteryId) === mon.value);
+        info.textContent = mon.value ? `이 수도원: 전달(요청) ${fmtN(list.reduce((n, s2) => n + (s2.qty || 0), 0))} · 이미 입고 ${fmtN(m?.in || 0)} · 검수 대기 ${fmtN((m?.in || 0) - (m?.checked || 0))}` : "";
+      };
+      mon.addEventListener("change", sync); sync();
+      const date = h("input", { type: "date", value: x?.date || today() }), qty = h("input", { type: "number", min: "0", inputmode: "numeric", value: x?.qty ?? "" });
+      const how = opsSel(Object.entries(RECOVERY_METHOD).filter(([k]) => k), x?.method || "", "방법 (선택)"), note = h("textarea", { rows: "2", maxlength: "500" }, x?.note || "");
+      opsSheet(x ? "입고 고치기" : "묵주 입고 적기", [field("입고처 (수도원)", mon), field("교육", sch), info, h("div", { class: "row2" }, [field("입고일", date), field("입고 수량", qty, "입고하면 검수 대기로 넘어가요")]), field("방법", how), field("메모 (선택)", note),
+        opsHint("받는 택배를 '도착'으로 바꾼 것은 여기에 저절로 생겨요. 같은 물량을 또 적지 마세요.")], {
+        save: async () => { if (!sch.value) throw new Error("입고처와 교육을 골라 주세요."); const r = await apiAsk(x ? `/team/recovery/${x.id}` : "/team/recovery", { method: x ? "PATCH" : "POST", body: { scheduleId: Number(sch.value), date: date.value, qty: qty.value, method: how.value, note: note.value } }); if (!r) return false; toast("저장했어요."); await reload(); },
+        del: x && (x.mine || f.isAdmin || state.user.volLeader) ? async () => { if (!confirm("이 입고 기록을 지울까요?")) return false; await api(`/team/recovery/${x.id}`, { method: "DELETE" }); await reload(); } : null
+      });
+    };
+    const draw = () => {
+      const seg = h("nav", { class: "seg ops-tabs", "aria-label": "입고 보기" }, [["date", "날짜별"], ["mon", "수도원별"]].map(([k, t]) => h("a", { class: "seg__link" + (k === view ? " is-active" : ""), href: `#/df1${k === "mon" ? "/mon" : ""}`, "aria-current": k === view ? "page" : null, text: t })));
+      fill(box,
+        finTop(f, [["총 입고량 (회수량)", "in"], ["검수 대기", "waitInspect", (n) => n < 0]]),
+        f.canEdit ? h("div", { class: "actions actions--start" }, h("button", { class: "btn btn--primary btn--sm", type: "button", onclick: () => quiet(sheet(null)) }, [icon("plus"), "입고 적기"])) : null,
+        seg,
+        view === "mon"
+          ? (f.byMonastery.length ? h("div", { class: "card table-wrap" }, h("table", { class: "table" }, [h("thead", {}, h("tr", {}, ["수도원", "입고", "검수", "검수 대기"].map((t) => h("th", { text: t })))),
+            h("tbody", {}, f.byMonastery.filter((m) => m.in || m.checked).map((m) => h("tr", {}, [h("td", { text: m.monastery }), h("td", { class: "num", text: fmtN(m.in) }), h("td", { class: "num", text: fmtN(m.checked) }), h("td", { class: "num", text: fmtN(m.in - m.checked) })])))])) : h("div", { class: "card empty", text: "아직 입고 기록이 없어요." }))
+          : opsCards(f.recovery, (x) => opsCard(f.canEdit ? () => quiet(sheet(x)) : null, [opsTop(`${vmDay(x.date)} · ${x.monastery}`, `${fmtN(x.qty)}개`), opsLine([RECOVERY_METHOD[x.method] !== "-" ? RECOVERY_METHOD[x.method] : "", x.shipmentId ? "택배 도착으로 생김" : ""].filter(Boolean).join(" · ")), opsTags(finWho(x)), x.note ? h("span", { class: "vm-card__note small", text: x.note }) : null]), "아직 입고 기록이 없어요."),
+        f.legacy.length ? h("details", { class: "card n3-old" }, [h("summary", { text: `예전 기록 (수도회 미정) ${f.legacy.length}건 · 합계에 안 들어가요` }),
+          opsHint("예전 '완제품 관리'에 적은 기록이에요. 수도원을 모르는 물량이라 위 합계와 검수 대기에 넣지 않아요. 나중에 다시 적을 거면 여기서 지워도 돼요."),
+          opsCards(f.legacy, (r) => withRef(opsCard(null, [opsTop(`${vmDay(r.date)} · ${{ in: "입고", checked: "검수완료", packed: "패키징 완료", out: "출고" }[r.stage] || "입고"}`, `${fmtN(r.qty)}개`), opsLine([r.name, r.note].filter(Boolean).join(" · ")), opsTags(r.author ? opsTag(`입력 ${r.author}`) : null),
+            r.canEdit ? h("span", { class: "actions actions--start" }, h("button", { class: "btn btn--danger-outline btn--sm", type: "button", text: "지우기", onclick: async () => { if (!confirm(`${r.date} ${fmtN(r.qty)}개 예전 기록을 지울까요? 되돌릴 수 없어요.`)) return; const x = await act(() => apiAsk(`/volunteer/records/${r.id}`, { method: "DELETE" })); if (x) { toast("지웠어요."); await reload(); } } })) : null]), `fin:${r.id}`), "")]) : null);
+    };
+    draw();
+    return [box];
+  }
+  // 77~91: 패키징(삽지) · 출고. 패키징 대기 = 합격 − 패키징, 출고 가능 = 패키징 − 출고
+  async function n3FinMoves(key, kind, sub) {
+    let f = await api(`/volunteer/fin/${key}`);
+    const pack = kind === "pack", rosary = key === "rosary", tab = `n3-${rosary ? "r" : "c"}-${kind}`, view = sub === "mon" ? "mon" : sub === "ins" && pack ? "ins" : "date";
+    const box = h("div", { class: "stack" }), label = pack ? "패키징" : "출고";
+    const reload = async () => { f = await api(`/volunteer/fin/${key}`); draw(); };
+    let mons = null;
+    const sheet = async (x) => {
+      if (rosary) mons = mons || (await api("/volunteer/dest-options")).monasteries;
+      const date = h("input", { type: "date", value: x?.date || today() }), qty = h("input", { type: "number", min: "0", inputmode: "numeric", value: x?.qty ?? "" });
+      const mon = rosary ? opsSel(mons.map((m) => [m.id, m.name]), x?.monasteryId ?? "", "수도원 (선택)") : null;
+      const info = h("p", { class: "muted small" });
+      const syncInfo = () => { const m = mon && f.byMonastery.find((b) => String(b.monasteryId) === mon.value); info.textContent = m ? `이 수도원: 입고 ${fmtN(m.in)} · 검수 ${fmtN(m.checked)} · 불합격 ${fmtN(m.bad)} · 패키징 ${fmtN(m.packed)} · 출고 ${fmtN(m.out)}` : pack ? `패키징 대기 ${fmtN(f.sum.waitPack)}개` : `출고 가능 ${fmtN(f.sum.canOut)}개`; };
+      mon?.addEventListener("change", syncInfo); syncInfo();
+      const ins = pack && f.inserts ? opsSel(f.inserts.options.map((o) => [o.id, `${o.name} (재고 ${fmtN(o.left)})`]), x?.insertOptionId ?? "", "쓴 삽지 디자인 (선택)") : null;
+      const insQty = pack ? h("input", { type: "number", min: "0", inputmode: "numeric", value: x?.insertQty ?? "", placeholder: "비우면 패키징 수량만큼" }) : null;
+      const dest = pack ? null : h("input", { maxlength: "80", value: x?.dest || "", placeholder: "예: 판매처·현장·행사장" }), note = h("textarea", { rows: "2", maxlength: "300" }, x?.note || "");
+      opsSheet(x ? `${label} 고치기` : `${f.group.name} ${label} 적기`, [h("div", { class: "row2" }, [field(`${label} 날짜`, date), field(`${label} 수량`, qty)]), mon ? field("수도원", mon) : null, info,
+        dest ? field("출고지", dest) : null,
+        pack ? (f.inserts ? h("div", { class: "row2" }, [field("삽지", ins), field("쓴 삽지 수", insQty, "삽지 재고에서 빠져요")]) : opsHint("삽지 대장이 아직 없어요. '삽지' 탭에서 관리자가 만들면 쓴 삽지를 함께 적을 수 있어요.")) : null,
+        field("비고 (선택)", note)], {
+        save: async () => { const r = await apiAsk(`/volunteer/fin/${key}/${kind}${x ? `/${x.id}` : ""}`, { method: x ? "PATCH" : "POST", body: { date: date.value, qty: qty.value, monasteryId: mon?.value || "", dest: dest?.value || "", insertOptionId: ins?.value || "", insertQty: insQty?.value || "", note: note.value } }); if (!r) return false; f = r; toast("저장했어요."); draw(); },
+        del: x?.canEdit ? async () => { if (!confirm(`이 ${label} 기록을 지울까요?${pack && x.insert ? " 쓴 삽지는 재고로 돌아가요." : ""}`)) return false; const r = await apiAsk(`/volunteer/fin/${key}/${kind}/${x.id}`, { method: "DELETE" }); if (!r) return false; f = r; draw(); } : null
+      });
+    };
+    const insertsView = async () => {
+      if (!f.inserts) return h("div", { class: "card empty n3-soon" }, [h("strong", { text: "삽지 대장이 아직 없어요" }), h("span", { class: "muted small", text: f.isAdmin ? "공통 삽지 디자인별 재고를 적을 대장을 만들어요. 디자인 이름을 쉼표로 적어 주세요." : "관리자가 삽지 대장을 만들면 여기서 삽지 입고·재고를 볼 수 있어요." }),
+        f.isAdmin ? h("span", { class: "actions actions--start" }, h("button", { class: "btn btn--primary btn--sm", type: "button", text: "삽지 대장 만들기", onclick: async () => { const d2 = prompt("삽지 디자인 이름 (쉼표로 나눠 적어요)", ""); if (!d2) return; await act(() => api("/volunteer/insert-ledger", { method: "POST", body: { designs: d2 } })); toast("삽지 대장을 만들었어요."); await reload(); } })) : null]);
+      const st = await api("/volunteer/stock"), l = st.ledgers.find((x) => x.id === f.inserts.ledgerId);
+      return l ? volMovesPage("in", [l], { n3: true, switchable: true }) : h("div", { class: "card empty", text: "삽지 대장을 볼 수 없어요." });
+    };
+    const draw = async () => {
+      const list = f.moves.filter((m) => m.kind === kind);
+      const tabs = [["date", "날짜별"], ...(rosary ? [["mon", "수도원별"]] : []), ...(pack ? [["ins", "삽지"]] : [])];
+      const seg = h("nav", { class: "seg ops-tabs", "aria-label": `${label} 보기` }, tabs.map(([k, t]) => h("a", { class: "seg__link" + (k === view ? " is-active" : ""), href: `#/${tab}${k === "date" ? "" : `/${k}`}`, "aria-current": k === view ? "page" : null, text: t })));
+      const head = [finTop(f, pack ? [["총 패키징", "packed"], ["패키징 대기", "waitPack", (n) => n < 0], ["합격", "pass"]] : [["총 출고", "out"], ["출고 가능", "canOut", (n) => n < 0], ["총 패키징", "packed"]]),
+        f.canEdit && view !== "ins" ? h("div", { class: "actions actions--start" }, h("button", { class: "btn btn--primary btn--sm", type: "button", onclick: () => quiet(sheet(null)) }, [icon("plus"), `${label} 적기`])) : null, tabs.length > 1 ? seg : null];
+      if (view === "ins") return fill(box, ...head, await insertsView());
+      fill(box, ...head,
+        view === "mon"
+          ? h("div", { class: "card table-wrap" }, h("table", { class: "table" }, [h("thead", {}, h("tr", {}, ["수도원", "합격(검수 − 불합격)", "패키징", "출고"].map((t) => h("th", { text: t })))),
+            h("tbody", {}, f.byMonastery.filter((m) => m.checked || m.packed || m.out).map((m) => h("tr", {}, [h("td", { text: m.monastery }), h("td", { class: "num", text: fmtN(m.checked - m.bad + m.rechecked) }), h("td", { class: "num", text: fmtN(m.packed) }), h("td", { class: "num", text: fmtN(m.out) })])))]))
+          : opsCards(list, (x) => withRef(opsCard(x.canEdit ? () => quiet(sheet(x)) : null, [opsTop(`${vmDay(x.date)}${x.monastery ? ` · ${x.monastery}` : ""}`, `${fmtN(x.qty)}개`), opsLine([pack && x.insert ? `삽지 ${x.insert} ${fmtN(x.insertQty ?? x.qty)}` : "", !pack && x.dest ? `→ ${x.dest}` : ""].filter(Boolean).join(" · ")), opsTags(finWho(x)), x.note ? h("span", { class: "vm-card__note small", text: x.note }) : null]), `${pack ? "pack" : "fout"}:${x.id}`), `아직 ${label} 기록이 없어요.`));
+    };
+    await draw();
+    return [box];
   }
   async function n3Screen(tab, sub) {
     const g = VOL_GROUPS[0], st = { steps: true };
@@ -7844,6 +7969,9 @@
       case "n3-cut-in": return n3CutIn();
       case "n3-cut-out": return n3CutOut();
       case "n3-r-ins": case "n3-c-ins": return n3Inspect(tab, sub);
+      case "df1": return n3FinIn("rosary", sub);
+      case "n3-r-pack": return n3FinMoves("rosary", "pack", sub);
+      case "n3-r-out": return n3FinMoves("rosary", "out", sub);
       default: return N3_SOON[tab] ? n3Soon(tab) : stepScreen(tab);
     }
   }
@@ -7991,6 +8119,7 @@
     // 관리자 화면이 따로 없는 팀 기록은 '팀 봉사자 화면 미리보기'로 엶
     const pre = isAdmin() && !state.volPreview && { recovery: "tmake2", shifts: "tins2", daily: "tins5", made: "tmake1", need: "thome" }[c.topic];
     if (pre) { startVolPreview("team", `#/${pre}`); toast("팀 봉사자 화면 미리보기로 열었어요."); if (ref) setTimeout(() => { if (state.openRef === ref) seekRef(); }, 50); return; }
+    if (isAdmin() && !state.volPreview && /^n3-/.test(c.link)) { startVolPreview("dept", `#/${c.link}`); toast("부서 봉사자 화면 미리보기로 열었어요."); if (ref) setTimeout(() => { if (state.openRef === ref) seekRef(); }, 50); return; }
     go(hash);
     if (ref) setTimeout(() => { if (state.openRef === ref) seekRef(); }, 50);
   }

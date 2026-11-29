@@ -2132,6 +2132,59 @@ async function volunteerRoute(req, res, user, path, method, url) {
     }
     return sendT(res, 200, { ledgers });
   }
+  // ---- 새 메뉴 완제품 (묵주·손십자가): 입고 → 검수 → 불합격·재검수 → 패키징(삽지) → 출고 한 줄 흐름
+  const fm = path.match(/^\/api\/volunteer\/fin\/(rosary|cross)(?:\/(recheck|pack|out)(?:\/(\d+))?)?$/);
+  if (fm || path === "/api/volunteer/insert-ledger") {
+    if (user.role !== "admin" && !volMenu().includes("nav3")) return sendT(res, 403, { error: "새 메뉴를 켠 뒤에 쓸 수 있어요." });
+    if (path === "/api/volunteer/insert-ledger") {
+      if (method !== "POST") return sendT(res, 405, { error: "Method not allowed" });
+      if (user.role !== "admin") return sendT(res, 403, { error: "삽지 대장은 관리자가 만들어요." });
+      if (insertLedger()) throw bad("삽지 대장이 이미 있어요.");
+      const b = await readJson(req), names = [...new Set(String(b.designs || "").split(/[,，\n]/).map((x) => x.trim()).filter(Boolean))].slice(0, 30);
+      if (!names.length) throw bad("삽지 디자인 이름을 하나 이상 적어 주세요.");
+      const gid = cutLedgers().thread?.item_id || rosaryGroupId();
+      if (!gid) throw bad("'묵주' 묶음을 찾을 수 없어요.");
+      inTx(() => { const id = Number(q.addLedger.run(gid, "삽지 입출고", "장", "", "", null, "{}").lastInsertRowid); saveStockOptions(id, names.map((name) => ({ name: name.slice(0, 40) }))); logStock(id, "ledger", "대장 만듦: 삽지 입출고 (새 메뉴 패키징)", user); });
+      return sendT(res, 201, { ok: true });
+    }
+    const g = finGroup(fm[1]);
+    if (!g) throw bad(`'${fm[1] === "cross" ? "손십자가" : "묵주"}' 묶음을 찾을 수 없어요.`);
+    const can = user.role === "admin" || opsRole(user).can("inspect", "e");
+    if (!fm[2]) { if (method !== "GET") return sendT(res, 405, { error: "Method not allowed" }); return sendT(res, 200, finOut(g, fm[1], user)); }
+    if (!can) return sendT(res, 403, { error: "완제품 기록을 적을 수 없는 계정이에요." });
+    const id = fm[3] ? Number(fm[3]) : null;
+    if (fm[2] === "recheck") {
+      const old = id && db.prepare("SELECT * FROM fin_rechecks WHERE id = ?").get(id);
+      if (id && !old) throw notFound("재검수 기록");
+      if (old && user.role !== "admin" && old.created_by !== user.id && method !== "PATCH") return sendT(res, 403, { error: "적은 사람과 관리자만 지울 수 있어요." });
+      if (method === "DELETE" && old) db.prepare("DELETE FROM fin_rechecks WHERE id = ?").run(id);
+      else if ((method === "POST" && !id) || (method === "PATCH" && old)) {
+        const v = recheckIn(await readJson(req), g, old);
+        if (old) db.prepare("UPDATE fin_rechecks SET inspection_id = ?, date = ?, checked_qty = ?, fail_qty = ?, note = ?, updated_at = datetime('now') WHERE id = ?").run(v.insp, v.date, v.checked, v.fail, v.note, id);
+        else db.prepare("INSERT INTO fin_rechecks (inspection_id, date, checked_qty, fail_qty, note, created_by) VALUES (?, ?, ?, ?, ?, ?)").run(v.insp, v.date, v.checked, v.fail, v.note, user.id);
+      } else return sendT(res, 405, { error: "Method not allowed" });
+      return sendT(res, method === "POST" ? 201 : 200, finOut(g, fm[1], user));
+    }
+    const kind = fm[2], old = id && db.prepare("SELECT * FROM fin_moves WHERE id = ? AND item_id = ? AND kind = ?").get(id, g.id, kind);
+    if (id && !old) throw notFound(kind === "pack" ? "패키징 기록" : "출고 기록");
+    if (old && user.role !== "admin" && old.created_by !== user.id && method === "DELETE") return sendT(res, 403, { error: "적은 사람과 관리자만 지울 수 있어요." });
+    if (method === "DELETE" && old) {
+      const left = finOut(g, fm[1], null).sum.canOut - (kind === "pack" ? old.qty : 0);
+      if (kind === "pack" && left < 0 && !confirmedQuery(req)) throw needCheck([`이 패키징을 지우면 출고 가능 수량이 ${left}개가 돼요 (이미 출고한 것보다 적어져요).`]);
+      inTx(() => { delRefMoves("pack", id, user); db.prepare("DELETE FROM fin_moves WHERE id = ?").run(id); });
+    }
+    else if ((method === "POST" && !id) || (method === "PATCH" && old)) {
+      const b = await readJson(req), v = finMoveIn(b, kind, g, fm[1], old);
+      inTx(() => {
+        let mid = id;
+        if (old) db.prepare("UPDATE fin_moves SET date = ?, qty = ?, monastery_id = ?, dest = ?, insert_option_id = ?, insert_qty = ?, note = ?, updated_at = datetime('now') WHERE id = ?").run(v.date, v.qty, v.mid, v.dest, v.insOpt?.id ?? null, v.insQty, v.note, id);
+        else mid = Number(db.prepare("INSERT INTO fin_moves (item_id, kind, date, qty, monastery_id, dest, insert_option_id, insert_qty, note, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(g.id, kind, v.date, v.qty, v.mid, v.dest, v.insOpt?.id ?? null, v.insQty, v.note, user.id).lastInsertRowid);
+        // 패키징에 쓴 삽지는 삽지 대장에서 출고 (고치면 다시 만듦)
+        if (kind === "pack") { delRefMoves("pack", mid, user); if (v.insOpt && v.insQty) refMove(insertLedger(), v.insOpt, "out", v.insQty, v.date, `패키징 삽지 (${g.name} ${v.qty})`, user, { refType: "pack", refId: mid }); }
+      });
+    } else return sendT(res, 405, { error: "Method not allowed" });
+    return sendT(res, method === "POST" ? 201 : 200, finOut(g, fm[1], user));
+  }
   // ---- 새 메뉴 자른실 (재료 › 입고 › 자른실): 대장 만들기(관리자) · 작업 기록 · 작업 대기 실타래
   if (path === "/api/volunteer/cut" && method === "GET") return sendT(res, 200, cutOut(user));
   if (path === "/api/volunteer/cut-ledger" && method === "POST") {
@@ -3341,6 +3394,86 @@ const changeText = (label, a, b) => (String(a ?? "") === String(b ?? "") ? null 
 /* ---- 새 메뉴(nav3) 재료 출고: 출고처 · 받는 수도원과 그 교육 · 받는 사람 · 택배 ----
    dest: monastery 수도원 · cut 내부 실커팅(자른실 작업 대기) · team 팀 봉사자 · ext 외부. 예전 출고는 '' (화면에 '외부 (예전 기록)')
    묵주십자가·자른실 출고를 수도원의 교육에 이으면 그 교육의 십자가 출고(cross_qty)·실 출고(thread_qty)에 더함 (고치거나 지우면 다시 뺌) */
+/* ---- 새 메뉴 완제품 (묵주·손십자가) ----
+   입고: 묵주 = 팀 '회수'(team_recovery), 손십자가 = 완제품 기록(vol_records 손십자가 묶음, 입고 단계). 묵주의 예전 완제품 기록(vol_records)은 '예전 기록(수도회 미정)'으로 따로, 합계에 안 넣음
+   검수 = 검수 기록(그 묶음), 합격 = 검수 수량 − 불량. 불합격 대기 = 불량 − 재검수 수량. 재검수 합격(= 재검수 − 재불합격)도 합격에 더함
+   패키징 대기 = 합격 − 패키징, 출고 가능 = 패키징 − 출고 */
+function finGroup(key) {
+  const name = key === "cross" ? "손십자가" : VOLUNTEER_GROUP;
+  for (const p of volProjectsShown()) { const g = volItems(p).items.find((i) => i.kind === "group" && i.name === name); if (g) return g; }
+  return null;
+}
+const insertLedger = () => db.prepare("SELECT * FROM stock_ledgers WHERE name LIKE '%삽지%' ORDER BY id").all().find((l) => volGroupNameOf(l.item_id) === VOLUNTEER_GROUP) || null;
+function recheckIn(b, g, old) {
+  const x = db.prepare("SELECT * FROM inspections WHERE id = ? AND item_id = ?").get(Number(b.inspectionId), g.id);
+  if (!x) throw bad("다시 검수할 검수 기록을 골라 주세요.");
+  if (!isDate(b.date)) throw bad("검수일을 확인해 주세요.");
+  const checked = teamQty(b.checkedQty, "재검수 수량") || 0, fail = teamQty(b.failQty, "불합격 수량") || 0;
+  if (!checked) throw bad("재검수 수량을 적어 주세요.");
+  if (fail > checked) throw bad(`불합격(${fail})이 재검수 수량(${checked})보다 많아요.`);
+  const bad0 = Object.values(JSON.parse(x.defects || "{}")).reduce((a, n) => a + n, 0);
+  const done = db.prepare("SELECT coalesce(sum(checked_qty), 0) AS n FROM fin_rechecks WHERE inspection_id = ? AND id <> ?").get(x.id, old?.id || 0).n;
+  if (checked > bad0 - done && !b.confirmed) throw needCheck([`이 검수의 불합격 대기는 ${Math.max(0, bad0 - done)}개인데 재검수를 ${checked}개로 적었어요.`]);
+  return { insp: x.id, date: b.date, checked, fail, note: text(b.note, 300, "비고") || "" };
+}
+function finMoveIn(b, kind, g, key, old) {
+  if (!isDate(b.date)) throw bad(kind === "pack" ? "패키징 날짜를 확인해 주세요." : "출고일을 확인해 주세요.");
+  const qty = teamQty(b.qty, kind === "pack" ? "패키징 수량" : "출고 수량") || 0;
+  if (!qty) throw bad(kind === "pack" ? "패키징 수량을 적어 주세요." : "출고 수량을 적어 주세요.");
+  const mid = key === "rosary" ? optId(b.monasteryId) : null;
+  if (mid && !db.prepare("SELECT 1 FROM monasteries WHERE id = ?").get(mid)) throw bad("수도원을 다시 골라 주세요.");
+  let insOpt = null, insQty = null;
+  if (kind === "pack" && b.insertOptionId) {
+    const il = insertLedger(); insOpt = il && q.stockOptions.all(il.id).find((o) => o.id === Number(b.insertOptionId));
+    if (!insOpt) throw bad("삽지 디자인을 다시 골라 주세요.");
+    insQty = teamQty(b.insertQty, "쓴 삽지 수") ?? qty;
+  }
+  const dest = kind === "out" ? text(b.dest, 80, "출고지") || "" : "";
+  if (kind === "out" && !dest) throw bad("출고지를 적어 주세요.");
+  // 대기보다 많이: 확인 받고 저장
+  const f = finOut(g, key, null), room = kind === "pack" ? f.sum.waitPack + (old ? old.qty : 0) : f.sum.canOut + (old ? old.qty : 0);
+  if (qty > room && !b.confirmed) throw needCheck([`${kind === "pack" ? "패키징 대기" : "출고 가능"} 수량은 ${Math.max(0, room)}개인데 ${qty}개로 적었어요.`]);
+  return { date: b.date, qty, mid, dest, insOpt, insQty, note: text(b.note, 300, "비고") || "" };
+}
+function finOut(g, key, user) {
+  const monOf = (sid) => (sid ? db.prepare("SELECT s.monastery_id AS id, m.name FROM vol_schedules s LEFT JOIN monasteries m ON m.id = s.monastery_id WHERE s.id = ?").get(sid) : null);
+  const rosary = key === "rosary";
+  const ins = q.inspections.all().filter((x) => x.item_id === g.id).map((x) => {
+    const o = inspectionOut(x), sid = x.schedule_id || (x.recovery_id ? db.prepare("SELECT schedule_id FROM team_recovery WHERE id = ?").get(x.recovery_id)?.schedule_id : null), mon = monOf(sid);
+    return { ...o, monasteryId: mon?.id ?? null, monastery: mon?.name || "" };
+  });
+  const rc = db.prepare("SELECT r.*, u.name AS author FROM fin_rechecks r JOIN inspections i ON i.id = r.inspection_id LEFT JOIN users u ON u.id = r.created_by WHERE i.item_id = ? ORDER BY r.date DESC, r.id DESC").all(g.id);
+  const moves = db.prepare("SELECT f.*, u.name AS author, m.name AS monastery, o.name AS insert_name FROM fin_moves f LEFT JOIN users u ON u.id = f.created_by LEFT JOIN monasteries m ON m.id = f.monastery_id LEFT JOIN stock_options o ON o.id = f.insert_option_id WHERE f.item_id = ? ORDER BY f.date DESC, f.id DESC").all(g.id);
+  const recs = q.volRecords.all(g.id, "recovery");
+  const recovery = rosary ? q.teamRecoveries.all().map((x) => { const mon = monOf(x.schedule_id); return { id: x.id, scheduleId: x.schedule_id, monasteryId: mon?.id ?? null, monastery: mon?.name || x.org_title.split(" · ").pop(), date: x.date, qty: x.qty, method: x.method, note: x.note, shipmentId: x.shipment_id ?? null, author: x.author || "", mine: !!user && x.created_by === user.id }; }) : [];
+  const inList = rosary ? recovery : recs.filter((r) => (r.stage || "in") === "in");
+  const sum = (l, k = "qty") => l.reduce((a, x) => a + (x[k] || 0), 0);
+  const checked = sum(ins, "checkedQty"), badN = sum(ins, "defectTotal"), rcChecked = sum(rc, "checked_qty"), rcFail = sum(rc, "fail_qty");
+  const packed = sum(moves.filter((m) => m.kind === "pack")), outN = sum(moves.filter((m) => m.kind === "out")), inN = sum(inList);
+  const pass = checked - badN + rcChecked - rcFail;
+  const s = { in: inN, checked, waitInspect: inN - checked, bad: badN, rechecked: rcChecked, badWait: badN - rcChecked, recheckFail: rcFail, pass, packed, waitPack: pass - packed, out: outN, canOut: packed - outN };
+  if (!user) return { sum: s };
+  const canEdit = user.role === "admin" || opsRole(user).can("inspect", "e");
+  // 수도원별 (묵주): 입고 · 검수 · 불합격 · 재검수 · 패키징 · 출고
+  const byMon = new Map(), at = (id, name) => { const k = id ?? 0; if (!byMon.has(k)) byMon.set(k, { monasteryId: id ?? null, monastery: name || "수도원 미정", in: 0, checked: 0, bad: 0, rechecked: 0, packed: 0, out: 0 }); return byMon.get(k); };
+  if (rosary) {
+    for (const r of recovery) at(r.monasteryId, r.monastery).in += r.qty;
+    for (const x of ins) { const b = at(x.monasteryId, x.monastery); b.checked += x.checkedQty; b.bad += x.defectTotal; }
+    for (const r of rc) { const x = ins.find((i) => i.id === r.inspection_id); at(x?.monasteryId, x?.monastery).rechecked += r.checked_qty; }
+    for (const m of moves) at(m.monastery_id, m.monastery)[m.kind === "pack" ? "packed" : "out"] += m.qty;
+  }
+  const il = insertLedger();
+  return {
+    group: { id: g.id, name: g.name }, sum: s, canEdit, isAdmin: user.role === "admin",
+    recovery, legacy: rosary ? recs.map((r) => volRecordOut(r, user)) : [], inRecords: rosary ? [] : inList.map((r) => volRecordOut(r, user)),
+    inspections: ins.map((x) => ({ id: x.id, date: x.date, stage: x.stage, source: x.source, monastery: x.monastery, checkedQty: x.checkedQty, defectTotal: x.defectTotal, defects: x.defects, rework: x.rework, author: x.author,
+      rechecked: rc.filter((r) => r.inspection_id === x.id).reduce((a, r) => a + r.checked_qty, 0) })),
+    rechecks: rc.map((r) => ({ id: r.id, inspectionId: r.inspection_id, date: r.date, checkedQty: r.checked_qty, failQty: r.fail_qty, note: r.note, author: r.author || "", canEdit: user.role === "admin" || r.created_by === user.id })),
+    moves: moves.map((m) => ({ id: m.id, kind: m.kind, date: m.date, qty: m.qty, monasteryId: m.monastery_id ?? null, monastery: m.monastery || "", dest: m.dest, insertOptionId: m.insert_option_id ?? null, insert: m.insert_name || "", insertQty: m.insert_qty ?? null, note: m.note, author: m.author || "", canEdit: user.role === "admin" || m.created_by === user.id })),
+    byMonastery: [...byMon.values()].sort((a, b) => a.monastery.localeCompare(b.monastery, "ko")),
+    inserts: il ? { ledgerId: il.id, options: q.stockOptions.all(il.id).map((o) => ({ id: o.id, name: o.name, left: optionQty(o.id) })) } : null
+  };
+}
 // 새 메뉴 자른실: 묵주 묶음의 대장 중 실타래(첫 대장) · 자른실(이름에 '자른실')
 function cutLedgers() {
   const list = db.prepare("SELECT * FROM stock_ledgers ORDER BY id").all().filter((l) => volGroupNameOf(l.item_id) === VOLUNTEER_GROUP);
@@ -3687,6 +3820,15 @@ function changeView(user, role) {
       const gid = c.scope_id || row("SELECT item_id FROM inspections WHERE id = ?", c.ref_id)?.item_id;
       menu = gid && row("SELECT name FROM project_items WHERE id = ?", gid)?.name === "손십자가" ? "n3-c-ins" : "n3-r-ins";
     }
+    if (["recheck", "pack", "fout"].includes(c.topic) && role === "admin") { // 관리자: 부서 봉사자 화면 미리보기로 그 화면을 엶 (화면에서 n3- 주소를 보고)
+      const k = c.scope_id && row("SELECT name FROM project_items WHERE id = ?", c.scope_id)?.name === "손십자가" ? "c" : "r";
+      return { menu, link: c.topic === "recheck" ? `n3-${k}-ins/re` : `n3-${k}-${c.topic === "pack" ? "pack" : "out"}` };
+    }
+    if (role === "dept" && (r.admin || menuOn.includes("nav3")) && ["recheck", "pack", "fout"].includes(c.topic)) { // 완제품 재검수·패키징·출고 (묶음으로 나눔)
+      const k = c.scope_id && row("SELECT name FROM project_items WHERE id = ?", c.scope_id)?.name === "손십자가" ? "c" : "r";
+      if (c.topic === "recheck") return { menu: `n3-${k}-ins`, link: `n3-${k}-ins/re` };
+      menu = `n3-${k}-${c.topic === "pack" ? "pack" : "out"}`;
+    }
     if (!menu || (t.perm && !r.can(t.perm, "v"))) return null;
     const link = role === "admin" ? t.link : role === "staff" ? t.staffLink || t.link : null;
     const out = (m, l) => ({ menu: m, link: l || m });
@@ -3753,7 +3895,7 @@ async function changesRoute(req, res, user, path, method, url) {
   // 메뉴를 열었음: 그 사람의 그 메뉴 숫자만 사라짐. '*' 는 모두 읽음
   if (path === "/api/changes/seen" && method === "POST") {
     const b = await readJson(req), menu = text(b.menu, 60, "메뉴", true);
-    const known = new Set(["alarm", ...Object.values(TOPICS).flatMap((t) => [t.dept, t.team, t.dept0, t.team0, t.staff, t.admin]), "df2", "n3-r-ins", "n3-c-ins", "vp/cross/recovery", ...["in", "out", "req", "recovery"].map((k) => `vp/rosary/${k}`)].filter(Boolean));
+    const known = new Set(["alarm", ...Object.values(TOPICS).flatMap((t) => [t.dept, t.team, t.dept0, t.team0, t.staff, t.admin]), "df2", "n3-r-ins", "n3-c-ins", "n3-r-pack", "n3-r-out", "n3-c-pack", "n3-c-out", "vp/cross/recovery", ...["in", "out", "req", "recovery"].map((k) => `vp/rosary/${k}`)].filter(Boolean));
     const menus = menu === "*" ? ["alarm", ...Object.keys(changesOut(user, role).counts)] : [menu];
     const last = db.prepare("SELECT coalesce(max(id), 0) AS n FROM changes").get().n;
     for (const m of menus.filter((x) => known.has(x))) // 변경이 없는 메뉴(홈·공지 등)는 남기지 않음
@@ -3867,7 +4009,10 @@ async function api(req, res, path) {
       if (path.startsWith("/api/team/")) { if (await teamRoute(req, res, user, path, method)) return; return send(res, 404, { error: "찾을 수 없어요." }); }
       if (path.startsWith("/api/volunteer/")) return send(res, 403, { error: "팀 봉사자 계정으로는 볼 수 없어요." });
     } else if (path.startsWith("/api/team/issue")) { if (await teamRoute(req, res, user, path, method)) return; return send(res, 404, { error: "찾을 수 없어요." }); } // 이슈는 부서 봉사자도 (단계형 메뉴 '소통')
-    else if (/^\/api\/team\/inspection(s|-photos)(\/|$)/.test(path) && volMenu().includes("nav3")) { // 새 메뉴(nav3) '완제품 › 검수': 팀과 같은 검수 기록 (권한표의 검수 조회·등록을 따름)
+    else if (/^\/api\/team\/recovery(\/\d+)?$/.test(path) && volMenu().includes("nav3")) { // 새 메뉴 '완제품 › 묵주 › 입고': 팀 '회수'와 같은 기록
+      if (await teamRoute(req, res, user, path, method)) return;
+      return send(res, 404, { error: "찾을 수 없어요." });
+    } else if (/^\/api\/team\/inspection(s|-photos)(\/|$)/.test(path) && volMenu().includes("nav3")) { // 새 메뉴(nav3) '완제품 › 검수': 팀과 같은 검수 기록 (권한표의 검수 조회·등록을 따름)
       if (!opsRole(user).can("inspect", method === "GET" ? "v" : "e")) return send(res, 403, { error: "검수 기록을 적을 수 없는 계정이에요." });
       if (await inspectionRoute(req, res, user, path, method, "/api/team")) return;
       return send(res, 404, { error: "찾을 수 없어요." });
