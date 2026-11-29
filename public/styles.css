@@ -2236,6 +2236,7 @@ th.num .sort-th__btn { justify-content: flex-end; }
 .vm-opts--gallery summary svg { width: 18px; height: 18px; }
 .vm-opts--gallery summary::after { content: "펼치기"; margin-left: auto; color: var(--ink-2); font-size: 13px; }
 .vm-opts--gallery[open] summary::after { content: "접기"; }
+.vm-opts--gallery .vm-opts__n, .vm-opts--gallery summary::after { flex: none; white-space: nowrap; } /* 좁은 휴대폰(312px)에서 "6가지"·"펼치기"가 두 줄로 쪼개지지 않게 */
 .vm-opts ul.opt-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 4px 0 12px; }
 .vm-opts ul.opt-gallery li.opt-card { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: #111; }
 .opt-card__top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 8px; }

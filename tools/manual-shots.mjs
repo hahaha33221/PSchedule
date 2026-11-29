@@ -1,0 +1,235 @@
+// 매뉴얼 사진: 봉사자 새 메뉴(nav3) 화면을 휴대폰 312×675, 2배(624×1350 jpg)로 찍음
+//   node tools/manual-shots.mjs --out=폴더 [--only=글자] [--list]
+//   --list: 찍지 않고 화면마다 단추 글자만 보여 줌 (새 장면을 더할 때)
+// 임시 DB 에 매뉴얼에 보여도 자연스러운 지어낸 자료('(예시)' 수도회, 봉사자A 등)를 넣고 찍은 뒤 지움. 운영·내 개발 DB 는 건드리지 않음
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+const opt = (k) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3);
+const OUT = opt("out"), ONLY = opt("only"), LIST = process.argv.includes("--list");
+if (!OUT && !LIST) { console.error("--out=폴더 를 알려 주세요."); process.exit(2); }
+const CHROME = [process.env.CHROME_PATH, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium"].find((p) => p && existsSync(p));
+if (!CHROME) { console.error("크롬을 찾을 수 없어요. CHROME_PATH 로 알려 주세요."); process.exit(2); }
+const ROOT = resolve(import.meta.dirname, ".."), TMP = mkdtempSync(join(tmpdir(), "ps-manual-"));
+const PORT = 19000 + Math.floor(Math.random() * 900), B = `http://127.0.0.1:${PORT}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const server = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "server/index.mjs"], { cwd: ROOT, stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, PORT: String(PORT), DATA_DIR: join(TMP, "db"), STATIC_DIR: join(ROOT, "public"), ADMIN_PASSWORD: "manual-shots-1", BACKUP_KEEP_DAYS: "0" } });
+let chrome, done = false;
+const stop = () => { if (done) return; done = true; server.kill(); chrome?.kill("SIGKILL"); try { rmSync(TMP, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* 임시 폴더 */ } };
+process.on("exit", stop);
+for (const s of ["SIGINT", "SIGTERM"]) process.on(s, () => process.exit(1));
+for (let i = 0; ; i++) { try { if ((await fetch(`${B}/api/health`)).ok) break; } catch { /* 아직 */ } if (i > 60) throw new Error("서버가 안 떠요"); await sleep(200); }
+const db = new DatabaseSync(join(TMP, "db/pschedule.db"));
+db.exec("PRAGMA busy_timeout = 5000");
+let admin;
+const call = async (path, method = "GET", body, token = admin) => {
+  const r = await fetch(`${B}/api${path}`, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const t = await r.text();
+  if (!r.ok) throw new Error(`${method} ${path} ${r.status} ${t.slice(0, 200)}`);
+  return t ? JSON.parse(t) : null;
+};
+const post = (p, b, t) => call(p, "POST", b, t);
+admin = (await (await fetch(`${B}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ login: "master", password: "manual-shots-1" }) })).json()).token;
+db.prepare("UPDATE users SET name = '관리자' WHERE id = 1").run();
+
+/* ---- 지어낸 자료 ---- */
+const unit = (await call("/me")).units.find((u) => u.name === "기념품팀")?.id ?? (await post("/admin/units", { name: "기념품팀", parentId: null })).id;
+const mk = async (login, name, kinds, leader) => {
+  await post("/admin/users", { login, name, ...(kinds ? { role: "volunteer" } : { unitId: unit }) });
+  const id = (await call("/admin/users")).users.find((u) => u.login === login).id;
+  if (kinds) await call(`/admin/users/${id}`, "PATCH", { role: "volunteer", volKinds: kinds, volLeader: !!leader });
+  return id;
+};
+const ids = { admin: 1, dept: await mk("ex-dept", "봉사자A", ["dept"]), dept2: await mk("ex-dept2", "봉사자B", ["dept"]), leader: await mk("ex-lead", "봉사자C", ["team"], true), team: await mk("ex-team", "봉사자D", ["team"]) };
+db.exec("UPDATE users SET pw_changed = 1");
+const tok = {};
+for (const [k, id] of Object.entries(ids)) {
+  tok[k] = randomBytes(32).toString("base64url");
+  db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, vol_mode, remember) VALUES (?, ?, ?, ?, 1)").run(createHash("sha256").update(tok[k]).digest("hex"), id, Date.now() + 864e5, k.startsWith("dept") ? "dept" : k === "admin" ? "" : "team");
+}
+const day = (n) => new Date(Date.now() + 9 * 36e5 + n * 864e5).toISOString().slice(0, 10);
+const pj = (await post("/projects", { name: "기념품 제작", unitId: unit })).project.id;
+const item = async (name) => (await post(`/projects/${pj}/items`, { kind: "group", name })).items.find((i) => i.name === name).id;
+const gid = await item("묵주"), cross = await item("손십자가");
+await call("/admin/vol-menu", "PUT", { menu: ["home", "schedule", "training", "notices", "wbs", "req", "in", "out", "recovery", "moves2", "steps2", "nav3"] });
+
+// 실타래 대장
+const thread = await post(`/project-items/${gid}/ledgers`, { name: "묵주 실타래", unit: "타래", contract: 3000, options: ["빨강", "파랑", "흰색", "초록", "노랑", "보라"] });
+const tl = thread.ledger.id, to = thread.options || (await call(`/stock/${tl}`)).options;
+const tIn = [[-20, [300, 250, 200, 150, 150, 100], "1차 입고"], [-12, [200, 150, 150, 100, 100, 80], "2차 입고"], [-4, [120, 100, 80, 60, 60, 40], "3차 입고"]];
+for (const [d, q, note] of tIn) await post(`/stock/${tl}/moves`, { type: "in", date: day(d), qty: Object.fromEntries(to.map((o, i) => [o.id, q[i]])), handler: "봉사자A", note });
+// 묵주십자가 대장
+const xl0 = await post(`/project-items/${gid}/ledgers`, { name: "묵주십자가", unit: "개", options: ["기본 십자가", "로고 십자가", "작은 십자가"] });
+const xl = xl0.ledger.id, xo = xl0.options || (await call(`/stock/${xl}`)).options;
+await post(`/stock/${xl}/moves`, { type: "in", date: day(-15), qty: { [xo[0].id]: 3000, [xo[1].id]: 1500, [xo[2].id]: 800 }, handler: "봉사자A", note: "업체 납품" });
+await post(`/stock/${xl}/moves`, { type: "in", date: day(-5), qty: { [xo[0].id]: 2000, [xo[1].id]: 500 }, handler: "봉사자B", note: "추가 납품" });
+// 수도회와 교육
+const MONS = ["성요셉 수녀회(예시)", "성바오로 수도회(예시)", "성모 수녀회(예시)", "착한목자 수녀회(예시)"];
+const edu = [];
+for (const [i, name] of MONS.entries()) edu.push((await post("/team/orgs", { org: name, date: day(-25 + i * 4), startTime: "14:00", qty: [1200, 800, 600, 500][i] })).id);
+for (const [i, e] of edu.slice(0, 3).entries()) await call(`/team/orgs/${e}`, "PATCH", { status: "done", attend: [12, 8, 10][i], resultNote: "교육 마침", madeQty: [1200, 800, 600][i], madeDue: "다음 달 중순" });
+const monOf = (e) => db.prepare("SELECT monastery_id AS m FROM vol_schedules WHERE id = ?").get(e).m;
+const mid = edu.map(monOf);
+// 다가오는 교육 (팀 홈에 보이게)
+await post("/team/orgs", { org: "성가정 수녀회(예시)", date: day(5), startTime: "14:00", qty: 700 });
+for (const [i, m] of mid.entries()) await call(`/ops/monasteries/${m}`, "PATCH", { phone: "02-000-000" + i, contactName: "담당 수녀님", address: "서울특별시 ○○구 ○○로 " + (10 + i) });
+// 재료 출고 (부서 봉사자 A가 적음)
+const cutL = (await post("/volunteer/cut-ledger", {})).ledgerId;
+const co = (await call(`/volunteer/stock/${cutL}`)).options;
+const vo = (b, l = tl, t = tok.dept) => post(`/volunteer/stock/${l}/moves`, { type: "out", confirmed: true, ...b }, t);
+await vo({ date: day(-10), qty: { [to[0].id]: 40, [to[1].id]: 30, [to[2].id]: 20 }, dest: "cut", note: "실 자르기" });
+await vo({ date: day(-6), qty: { [to[3].id]: 20, [to[4].id]: 20 }, dest: "cut" });
+await vo({ date: day(-3), qty: { [to[5].id]: 10 }, dest: "team", destName: "봉사자D" });
+await post("/volunteer/cut-jobs", { date: day(-8), optionId: co[0].id, rawQty: 30, cutQty: 6000, workers: "봉사자A, 봉사자B" }, tok.dept);
+await post("/volunteer/cut-jobs", { date: day(-7), optionId: co[1].id, rawQty: 25, cutQty: 5000, workers: "봉사자B" }, tok.dept2);
+await post("/volunteer/cut-jobs", { date: day(-5), optionId: co[2].id, rawQty: 20, cutQty: 4000, workers: "봉사자A" }, tok.dept);
+const xm = (await vo({ date: day(-2), qty: { [xo[0].id]: 1200 }, dest: "monastery", destMonasteryId: mid[0], scheduleId: edu[0], parcel: { carrier: "우체국", trackingNo: "6012345678901" } }, xl)).newMoveId;
+await vo({ date: day(-2), qty: { [co[0].id]: 700, [co[1].id]: 500 }, dest: "monastery", destMonasteryId: mid[0], scheduleId: edu[0], withMoveId: xm }, cutL);
+await vo({ date: day(-1), qty: { [xo[1].id]: 800 }, dest: "monastery", destMonasteryId: mid[1], scheduleId: edu[1], parcel: { carrier: "CJ대한통운", trackingNo: "5512345678" } }, xl);
+await vo({ date: day(0), qty: { [xo[0].id]: 600 }, dest: "monastery", destMonasteryId: mid[2], scheduleId: edu[2], parcel: { carrier: "우체국", trackingNo: "6012345678003" } }, xl, tok.dept2);
+// 완제품 묵주: 입고(=회수) → 검수(2·3차) → 재검수 → 삽지 → 패키징 → 출고
+await post("/ops/shipments", { direction: "in", kind: "inspect", partyType: "monastery", monasteryId: mid[0], status: "arrived", qty: 1150, contents: "완성 묵주 3상자", carrier: "우체국", trackingNo: "6012345678001", note: "" });
+db.prepare("UPDATE team_recovery SET date = ? WHERE schedule_id = ?").run(day(-9), edu[0]);
+await post("/team/recovery", { scheduleId: edu[1], date: day(-6), qty: 780, method: "visit", note: "직접 받아 옴", confirmed: true }, tok.dept);
+await post("/team/recovery", { scheduleId: edu[2], date: day(-3), qty: 590, method: "visit", note: "", confirmed: true }, tok.dept2);
+await post("/ops/shipments", { direction: "in", kind: "inspect", partyType: "monastery", monasteryId: mid[3], status: "sent", qty: 480, contents: "완성 묵주 2상자", carrier: "우체국", trackingNo: "6012345678002", note: "" });
+const types = (await call("/team/inspections")).types;
+const recIds = edu.map((e) => db.prepare("SELECT id FROM team_recovery WHERE schedule_id = ? ORDER BY id").get(e)?.id ?? null);
+const insp = async (t, item, stage, d, src, n, bad, extra = {}) => (await post("/team/inspections", { itemId: item, stage, date: day(d), source: src, checkedQty: n, defects: bad ? { [types[0]]: bad, ...(bad > 10 ? { [types[1] || types[0]]: 3 } : {}) } : {}, confirmed: true, ...extra }, t)).id;
+await insp(tok.leader, gid, 2, -7, MONS[0], 600, 18, { recoveryId: recIds[0] });
+const i2 = await insp(tok.dept, gid, 3, -5, MONS[0], 500, 12, { recoveryId: recIds[0] });
+await insp(tok.dept2, gid, 3, -2, MONS[1], 400, 0, { recoveryId: recIds[1] });
+await post("/volunteer/fin/rosary/recheck", { inspectionId: i2, date: day(-1), checkedQty: 10, failQty: 2, note: "매듭 다시 함" }, tok.dept);
+await post("/volunteer/insert-ledger", { designs: "기본 삽지, 성탄 삽지" });
+const il = (await call("/volunteer/fin/rosary")).inserts;
+await post(`/stock/${il.ledgerId}/moves`, { type: "in", date: day(-10), qty: { [il.options[0].id]: 2000, [il.options[1].id]: 800 }, handler: "봉사자B", note: "인쇄소 입고" });
+await post("/volunteer/fin/rosary/pack", { date: day(-3), qty: 500, monasteryId: mid[0], insertOptionId: il.options[0].id, note: "", confirmed: true }, tok.dept);
+await post("/volunteer/fin/rosary/pack", { date: day(-1), qty: 300, monasteryId: mid[1], insertOptionId: il.options[1].id, confirmed: true }, tok.dept2);
+await post("/volunteer/fin/rosary/out", { date: day(-1), qty: 200, dest: "WYD 기념품 판매처(예시)", monasteryId: mid[0], confirmed: true }, tok.dept);
+// 완제품 손십자가
+for (const [d, q, n] of [[-12, 1000, "○○상사(예시)"], [-4, 600, "○○상사(예시)"]]) await post("/volunteer/records", { itemId: cross, kind: "recovery", stage: "in", date: day(d), name: n, qty: q, note: "", confirmed: true }, tok.dept);
+await insp(tok.dept, cross, 3, -3, "○○상사(예시)", 700, 9);
+await post("/volunteer/fin/cross/pack", { date: day(-2), qty: 400, insertOptionId: il.options[0].id, confirmed: true }, tok.dept);
+await post("/volunteer/fin/cross/out", { date: day(-1), qty: 150, dest: "WYD 기념품 판매처(예시)", confirmed: true }, tok.dept);
+// 택배
+await post("/ops/shipments", { direction: "out", kind: "material_make", partyType: "monastery", monasteryId: mid[3], status: "ready", qty: 500, contents: "자른실, 십자가", carrier: "", trackingNo: "", note: "다음 주 월요일 발송" });
+// 소통
+await post("/ops/contacts", { targetType: "monastery", monasteryId: mid[2], date: day(-2), method: "phone", purpose: "recovery", content: "완성 묵주 회수 날짜를 여쭘", followUp: "다음 주 화요일 방문", dueDate: day(3) }, tok.dept);
+await post("/ops/contacts", { targetType: "monastery", monasteryId: mid[0], date: day(-6), method: "visit", purpose: "recovery", content: "완성 묵주 1,150개 받음", followUp: "", dueDate: "" }, tok.dept2).catch(() => {});
+// 팀: 조·근무·작업
+const grp = (await post("/ops/groups", { name: "1조", leaderId: ids.leader, memberIds: [ids.team, ids.leader], active: true, note: "월요일 오전" })).groups[0].id;
+await post(`/ops/groups/${grp}/assigns`, { scheduleId: edu[2], qty: 590, dueDate: day(5), note: "" }).catch(() => {});
+await post("/team/shifts", { date: day(2), startTime: "10:00", need: 4, note: "장소: 기념품팀 작업실" }, tok.leader).catch(() => {});
+await post("/notices", { title: "이번 주 작업 안내", body: "화요일 오전에 검수 작업이 있어요.", audience: "all" });
+// 알림이 보이게: 다른 사람(봉사자B·관리자)이 최근에 적은 기록 몇 건
+await post(`/stock/${tl}/moves`, { type: "in", date: day(0), qty: { [to[0].id]: 100, [to[1].id]: 100 }, handler: "관리자", note: "4차 입고" });
+
+/* ---- 크롬 ---- */
+chrome = spawn(CHROME, ["--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", "--no-first-run", "--remote-debugging-port=0", `--user-data-dir=${join(TMP, "chrome")}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+const wsUrl = await new Promise((ok, no) => { let t = ""; chrome.stderr.on("data", (c) => { t += c; const m = t.match(/ws:\/\/\S+/); if (m) ok(m[0]); }); setTimeout(() => no(new Error("크롬이 안 떠요")), 20000); });
+const page = (await (await fetch(`http://127.0.0.1:${new URL(wsUrl).port}/json/new?about:blank`, { method: "PUT" })).json()).webSocketDebuggerUrl;
+const ws = new WebSocket(page);
+await new Promise((r) => ws.addEventListener("open", r));
+let seq = 0; const wait = new Map(), errors = [];
+ws.addEventListener("message", (e) => {
+  const m = JSON.parse(e.data);
+  if (m.id) { wait.get(m.id)?.(m.result || {}); wait.delete(m.id); }
+  else if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+  else if (m.method === "Page.javascriptDialogOpening") cdp("Page.handleJavaScriptDialog", { accept: false });
+});
+const cdp = (method, params = {}) => new Promise((ok) => { const id = ++seq; wait.set(id, ok); ws.send(JSON.stringify({ id, method, params })); });
+const ev = async (expression) => { const r = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || "eval"); return r.result?.value; };
+await cdp("Page.enable"); await cdp("Runtime.enable");
+await cdp("Emulation.setDeviceMetricsOverride", { width: 312, height: 675, deviceScaleFactor: 2, mobile: true });
+const settle = async () => { let prev = ""; for (let i = 0; i < 30; i++) { await sleep(100); const cur = await ev(`document.querySelector("main")?.querySelector(".loading, .spinner") ? "..." + Math.random() : String(document.querySelector("main")?.innerHTML.length || 0)`); if (cur === prev && cur !== "0") return; prev = cur; } };
+const login = async (role) => {
+  await cdp("Page.navigate", { url: `${B}/manifest.webmanifest` }); await sleep(150);
+  await ev(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem("ps.token", ${JSON.stringify(tok[role])}); localStorage.setItem("ps.pushAsked", "1"); 1`);
+  await cdp("Page.navigate", { url: `${B}/` }); await sleep(700);
+};
+const go = async (path) => { await ev(`document.querySelector("dialog[open]")?.close(); location.hash = "#/${path}"; 1`); await settle(); await ev(`document.querySelector(".push-ask")?.remove(); scrollTo(0, 0); 1`); await sleep(150); };
+// 글자로 단추 누르기 (main 또는 열린 창 안)
+const click = async (re, scope = "main") => { const ok = await ev(`(() => { const r = new RegExp(${JSON.stringify(re)}); const b = [...document.querySelectorAll(${JSON.stringify(scope)} + " button, " + ${JSON.stringify(scope)} + " a")].find((x) => x.getClientRects().length && r.test(x.textContent.trim())); if (!b) return 0; b.click(); return 1; })()`); if (!ok) throw new Error(`단추 없음: ${re}`); await sleep(350); await settle(); };
+// 열린 창의 칸 채우기: { "라벨 앞글자": 값 }. select 는 보이는 글자로 고름, checkbox 는 true/false
+const fill = async (vals) => {
+  for (const [k, v] of Object.entries(vals)) {
+    const r = await ev(`(() => { const d = document.querySelector("dialog[open]"); const f = [...d.querySelectorAll("label, .field")].find((x) => (x.querySelector(".field__label")?.textContent || x.textContent).trim().startsWith(${JSON.stringify(k)})); if (!f) return "칸 없음"; const el = f.querySelector("select, input, textarea"); if (!el) return "입력 없음"; const v = ${JSON.stringify(v)};
+      if (el.type === "checkbox") el.checked = !!v; else if (el.tagName === "SELECT") { const o = [...el.options].find((o) => o.textContent.includes(v) || o.value === String(v)); if (!o) return "고를 것 없음 " + [...el.options].map((o) => o.textContent).join("/"); el.value = o.value; } else el.value = v;
+      el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); return ""; })()`);
+    if (r) throw new Error(`${k}: ${r}`);
+    await sleep(250);
+  }
+  await ev(`(() => { const d = document.querySelector("dialog[open]"); for (const e of [d, ...d.querySelectorAll("*")]) if (e.scrollTop) e.scrollTop = 0; document.activeElement?.blur?.(); return 1; })()`); await sleep(150);
+};
+// 열린 창 안에서 라벨 없는 칸(표 안의 수량 등) 채우기: css 선택자 순서대로
+const fillIn = async (sel, values) => { await ev(`(() => { const l = [...document.querySelectorAll("dialog[open] " + ${JSON.stringify(sel)})]; ${JSON.stringify(values)}.forEach((v, i) => { if (!l[i]) return; l[i].value = v; l[i].dispatchEvent(new Event("input", { bubbles: true })); l[i].dispatchEvent(new Event("change", { bubbles: true })); }); return 1; })()`); await sleep(250); };
+const scrollTo = async (sel, inDialog) => { await ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return 0; e.scrollIntoView({ block: "start" }); ${inDialog ? "" : "scrollBy(0, -60);"} return 1; })()`); await sleep(200); };
+const scrollText = async (text, scope = "main") => { await ev(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(scope)} + " h2, " + ${JSON.stringify(scope)} + " h3, " + ${JSON.stringify(scope)} + " .card, " + ${JSON.stringify(scope)} + " span, " + ${JSON.stringify(scope)} + " strong, " + ${JSON.stringify(scope)} + " label")].find((x) => x.getClientRects().length && x.textContent.includes(${JSON.stringify(text)})); if (!e) return 0; e.scrollIntoView({ block: "start" }); if (${JSON.stringify(scope)} === "main") scrollBy(0, -70); return 1; })()`); await sleep(200); };
+const files = [];
+const shot = async (name, what) => {
+  if (LIST) { console.log(`\n# ${name} (${what})\n` + (await ev(`[...document.querySelectorAll("dialog[open] .field__label, main button, main .seg__link")].filter((x) => x.getClientRects().length).map((x) => x.textContent.trim().slice(0, 30)).join(" | ")`))); return; }
+  mkdirSync(OUT, { recursive: true });
+  await sleep(250);
+  const r = await cdp("Page.captureScreenshot", { format: "jpeg", quality: 82 });
+  writeFileSync(join(OUT, `${name}.jpg`), Buffer.from(r.data, "base64"));
+  files.push([name, what]);
+};
+const scene = async (name, fn) => { if (ONLY && !name.includes(ONLY)) return; try { await fn(); } catch (e) { console.log(`✗ ${name}: ${e.message.split("\n")[0]}`); errors.push(`${name}: ${e.message}`); } await ev(`document.querySelector("dialog[open]")?.close(); 1`); };
+const reload = async () => { await cdp("Page.reload"); await sleep(900); await settle(); };
+const drawer = async () => { await ev(`document.querySelector(".mobilebar .icon-btn")?.click(); 1`); await sleep(900); };
+
+/* ---- 부서 봉사자 ---- */
+await login("dept");
+await scene("d01", async () => { await go("vhome"); await shot("d01-홈", "부서 봉사자 홈(오늘 할 일)"); });
+await scene("d02", async () => {
+  await go("vhome"); await drawer(); await ev(`document.querySelector(".side")?.scrollTo?.(0, 0); 1`); await shot("d02-메뉴-1", "메뉴 서랍: 재료(입고·출고)");
+  await ev(`(() => { const s = document.querySelector(".side__nav") || document.querySelector(".side"); const t = [...s.querySelectorAll("*")].find((x) => x.textContent.trim() === "완제품"); t?.scrollIntoView({ block: "start" }); return 1; })()`); await sleep(250);
+  await shot("d02-메뉴-2", "메뉴 서랍: 아래로 내려 완제품·택배·소통"); await reload();
+});
+await scene("d03", async () => { await go("alerts"); await shot("d03-알림", "알림"); });
+await scene("d04", async () => {
+  await go("n3-thread-in"); await shot("d04-실타래-입고", "재료 › 입고 › 실타래 목록");
+  await click("입고 적기"); await fill({ "입고일": day(0) }); await fillIn("input[type=number]", [50, 40, 30, 20, 20, 10]); await fill({ "비고": "5차 입고" }); await shot("d04-실타래-입고-창", "실타래 입고 창(값을 넣은 상태)");
+});
+await scene("d05", async () => {
+  await go("n3-cut-in"); await shot("d05-자른실-입고", "재료 › 입고 › 자른실 목록(작업 대기 실타래)");
+  await click("작업 적기"); await fill({ "작업일": day(0), "색": "초록", "작업한 실타래": 10, "나온 자른실": 2000, "함께한 봉사자": "봉사자A, 봉사자B" }); await shot("d05-자른실-작업-창", "자른실 작업 기록 창(값을 넣은 상태)");
+});
+await scene("d06", async () => {
+  await go("n3-cross-in"); await shot("d06-십자가-입고", "재료 › 입고 › 묵주십자가 목록");
+  await click("입고 적기"); await fill({ "입고일": day(0) }); await fillIn("input[type=number]", [500, 200, 100]); await fill({ "비고": "업체 납품" }); await shot("d06-십자가-입고-창", "묵주십자가 입고 창(값을 넣은 상태)");
+});
+await scene("d07", async () => { await go("ds1"); await ev(`(() => { const e = [...document.querySelectorAll("main *")].find((x) => x.children.length === 0 && /^출고 기록/.test(x.textContent.trim())); e?.scrollIntoView({ block: "center" }); scrollBy(0, 120); return 1; })()`); await sleep(200); await shot("d07-수녀원-전달-현황", "재료 › 출고 › 수녀원 전달 현황('출고 기록 n')"); });
+await scene("d08", async () => {
+  await go("n3-thread-out"); await shot("d08-실타래-출고", "재료 › 출고 › 실타래 목록");
+  await click("출고 적기"); await fill({ "전달자": "봉사자A" }); await fillIn("input[type=number]", [20, 20]); await fill({ "출고처": "내부" }); await scrollText("출고처", "dialog[open]"); await shot("d08-실타래-출고-창", "실타래 출고 창(출고처 고르기)");
+});
+await scene("d09", async () => { await go("n3-cut-out"); await click("출고 적기"); await fill({ "전달자": "봉사자A" }); await fillIn("input[type=number]", [400, 200]); await fill({ "출고처": "수도원" }); await fill({ "받는 수도원": "성모" }); await fill({ "교육": "요청" }); await scrollText("출고처", "dialog[open]"); await shot("d09-자른실-출고-창", "자른실 출고 창(수도원·교육·송장·같이 보냄)"); });
+await scene("d10", async () => { await go("n3-cross-out"); await click("출고 적기"); await fill({ "전달자": "봉사자A" }); await fillIn("input[type=number]", [500]); await fill({ "출고처": "수도원" }); await fill({ "받는 수도원": "착한목자" }); await fill({ "택배사": "CJ대한통운", "송장": "5512345679" }); await fill({ "교육": "요청" }); await scrollText("출고처", "dialog[open]"); await shot("d10-십자가-출고-창", "묵주십자가 출고 창"); });
+await scene("d11", async () => { await go("df1"); await shot("d11-묵주-입고", "완제품 › 묵주 › 입고 목록"); await click("입고 적기"); await fill({ "입고처": "착한목자" }); await fill({ "입고일": day(0), "입고 수량": 480, "방법": "방문", "메모": "직접 받아 옴" }); await shot("d11-묵주-입고-창", "묵주 입고 창(값을 넣은 상태)"); });
+await scene("d12", async () => { await go("n3-r-ins"); await shot("d12-묵주-검수", "완제품 › 묵주 › 검수(위 숫자)"); await click("검수 결과 입력"); await fill({ "묶음": "묵주", "검수 단계": "3차" }); await fill({ "회수 건": "성모" }); await fill({ "검수 수량": 300, "대상": "성모 수녀회(예시)", "매듭": 4, "색상 차이": 2 }); await shot("d12-묵주-검수-창", "검수 입력 창(값을 넣은 상태)"); });
+await scene("d13", async () => { await go("n3-r-ins/re"); await shot("d13-묵주-재검수", "묵주 검수 › 불합격·재검수 탭"); await click("재검수 적기"); await fill({ "검수 기록": "성요셉" }); await fill({ "재검수 수량": 5, "그래도 불합격": 1, "비고": "매듭 다시 함" }); await shot("d13-묵주-재검수-창", "재검수 창(값을 넣은 상태)"); });
+await scene("d14", async () => { await go("n3-r-pack"); await shot("d14-묵주-패키징", "완제품 › 묵주 › 패키징 목록"); await click("패키징 적기"); await fill({ "패키징 수량": 200, "수도원": "성바오로", "삽지": "성탄" }); await fill({ "쓴 삽지 수": 200 }); await shot("d14-묵주-패키징-창", "패키징 창(값을 넣은 상태)"); await go("n3-r-pack/ins"); await shot("d14-묵주-삽지", "패키징 › 삽지 탭"); });
+await scene("d15", async () => { await go("n3-r-out"); await shot("d15-묵주-출고", "완제품 › 묵주 › 출고 목록"); await click("출고 적기"); await fill({ "출고 수량": 100, "수도원": "성요셉", "출고지": "WYD 기념품 판매처(예시)" }); await shot("d15-묵주-출고-창", "묵주 출고 창(값을 넣은 상태)"); });
+await scene("d16", async () => { await go("df2"); await shot("d16-손십자가-입고", "완제품 › 손십자가 › 입고 목록"); await click("입고 적기"); await fill({ "입고 수량": 300, "입고처": "○○상사(예시)" }); await shot("d16-손십자가-입고-창", "손십자가 입고 창(값을 넣은 상태)"); });
+await scene("d17", async () => { await go("n3-c-ins"); await shot("d17-손십자가-검수", "완제품 › 손십자가 › 검수"); await go("n3-c-pack"); await shot("d17-손십자가-패키징", "완제품 › 손십자가 › 패키징"); await go("n3-c-out"); await shot("d17-손십자가-출고", "완제품 › 손십자가 › 출고"); });
+await scene("d18", async () => { await go("dr1"); await shot("d18-택배-수신", "택배 › 택배 수신"); await go("ds3"); await shot("d18-택배-발송", "택배 › 택배 발송"); });
+await scene("d19", async () => { await go("vcontacts"); await shot("d19-소통-연락", "소통 › 연락·문의 기록"); });
+
+/* ---- 팀 봉사자 (리더 · 일반) ---- */
+for (const [role, who] of [["leader", "리더"], ["team", "일반"]]) {
+  await login(role);
+  const p = role === "leader" ? "t" : "u";
+  await scene(`${p}20`, async () => { await go("thome"); await drawer(); await shot(`${p}20-팀${who}-메뉴-1`, `팀 봉사자(${who}) 메뉴 서랍`); await ev(`(() => { const s = document.querySelector(".side"); const t = [...s.querySelectorAll("*")].find((x) => x.textContent.trim() === "소통"); t?.scrollIntoView({ block: "start" }); return 1; })()`); await sleep(250); await shot(`${p}20-팀${who}-메뉴-2`, `팀 봉사자(${who}) 메뉴 서랍 아래(소통, 이슈 없음)`); await reload(); });
+  await scene(`${p}21`, async () => { await go("thome"); await shot(`${p}21-팀${who}-홈`, `팀 봉사자(${who}) 홈`); });
+  await scene(`${p}22`, async () => { await go("tmake2"); await shot(`${p}22-팀${who}-회수`, `팀 봉사자(${who}) 수도원 완제품 관리 › 회수(단계 띠)`); await go("tins3"); await shot(`${p}22-팀${who}-검수입력`, `팀 봉사자(${who}) 수도원 완제품 관리 › 검수 입력(단계 띠)`); });
+}
+
+if (!LIST) writeFileSync(join(OUT, "파일목록.md"), `# 매뉴얼 사진 (봉사자 새 메뉴 nav3, 휴대폰 312×675 · 2배)\n\n${files.map(([f, w]) => `- ${f}.jpg — ${w}`).join("\n")}\n`);
+for (const e of new Set(errors)) console.log(`오류 │ ${e.split("\n").slice(0, 2).join(" ")}`);
+console.log(`사진 ${files.length}장${errors.length ? ` · 오류 ${new Set(errors).size}가지` : ""}`);
+process.exit(errors.length ? 1 : 0);
