@@ -7937,7 +7937,7 @@
       const syncInfo = () => { const m = mon && f.byMonastery.find((b) => String(b.monasteryId) === mon.value); info.textContent = m ? `이 수도원: 입고 ${fmtN(m.in)} · 검수 ${fmtN(m.checked)} · 불합격 ${fmtN(m.bad)} · 패키징 ${fmtN(m.packed)} · 출고 ${fmtN(m.out)}` : pack ? `패키징 대기 ${fmtN(f.sum.waitPack)}개` : `출고 가능 ${fmtN(f.sum.canOut)}개`; };
       mon?.addEventListener("change", syncInfo); syncInfo();
       const ins = pack && f.inserts ? opsSel(f.inserts.options.map((o) => [o.id, `${o.name} (재고 ${fmtN(o.left)})`]), x?.insertOptionId ?? "", "쓴 삽지 디자인 (선택)") : null;
-      const insQty = pack ? h("input", { type: "number", min: "0", inputmode: "numeric", value: x?.insertQty ?? "", placeholder: "비우면 패키징 수량만큼" }) : null;
+      const insQty = pack ? h("input", { type: "number", min: "0", inputmode: "numeric", value: x?.insertQty != null && x.insertQty !== x.qty ? x.insertQty : "", placeholder: "비우면 패키징 수량만큼" }) : null; // 패키징 수량과 같았으면 비워 둠: 수량을 고치면 쓴 삽지도 따라감
       const dest = pack ? null : h("input", { maxlength: "80", value: x?.dest || "", placeholder: "예: 판매처·현장·행사장" }), note = h("textarea", { rows: "2", maxlength: "300" }, x?.note || "");
       opsSheet(x ? `${label} 고치기` : `${f.group.name} ${label} 적기`, [h("div", { class: "row2" }, [field(`${label} 날짜`, date), field(`${label} 수량`, qty)]), mon ? field("수도원", mon) : null, info,
         dest ? field("출고지", dest) : null,
