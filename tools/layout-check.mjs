@@ -147,8 +147,9 @@ const RUNS = [
   ["leader", true, TEAM], ["team", true, ["tedu1", "tedu2", "tmake2", "tins1"]], ["dept", true, DEPT], ["dept", "nav3", DEPT3], ["leader", "nav3", ["thome", "tedu1", "tmake1", "tins3", "tins5", "tissues"]],
   ["admin", true, ["alerts", "members", "org", "backup", "board", "volunteers", ...["edu", "roster", "issue", "training", "stock", "records", "inspect", "team", "wbs", "menu"].map((k) => `volunteers/${k}`), ...OPS, "ops/perms", ...STAFF.slice(0, 9)]],
   ["staff", true, [...STAFF, ...OPS.slice(0, 5)]],
-  ["leader", false, ["thome", "alerts", "torgs", "trecov", "tinsp/records", "tinsp/shifts", "tissues", "tinsp/guide"]],
-  ["dept", false, ["vhome", "alerts", "vschedule", "vp/rosary", "vp/rosary/in", "vp/rosary/out", "vp/rosary/req", "vp/rosary/wbs", "vp/rosary/recovery", "vp/cross/recovery", "vstock"]]
+  // 예전 메뉴는 없어졌지만 예전 주소는 계속 열림 (저장된 메뉴 공개 값에 nav3·steps2 가 없어도 새 메뉴)
+  ["leader", false, ["torgs", "trecov", "tinsp/records", "tinsp/shifts", "tissues", "tinsp/guide"]],
+  ["dept", false, ["vhome", "vschedule", "vp/rosary", "vp/rosary/in", "vp/rosary/out", "vp/rosary/req", "vp/rosary/wbs", "vp/rosary/recovery", "vp/cross/recovery", "vstock"]]
 ];
 
 // 없앤 화면의 예전 주소는 홈으로
@@ -197,11 +198,13 @@ const note = (key, w, list) => { for (const p of new Set(list)) { const k = `${k
 // 부서 봉사자의 검수 기록: 새 메뉴(nav3)를 켰을 때만 팀과 같은 검수 기록을 보고 적음
 {
   const st = async (path, method = "GET", body) => (await fetch(`${B}/api${path}`, { method, headers: { Authorization: `Bearer ${tok.dept}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined })).status;
-  await setMenu(true);
+  await setMenu(false); // 저장된 메뉴 공개 값에 nav3 가 없어도 새 메뉴는 늘 켜짐
   const off = [await st("/team/inspections"), await st("/team/inspections", "POST", {})];
+  const fixed = (await call("/volunteer/menu", "GET", null, tok.dept)).menu.includes("nav3");
   await setMenu("nav3");
   const on = [await st("/team/inspections"), await st("/team/inspections", "POST", {}), await st("/team/daily")];
-  if (off.some((x) => x !== 403)) note("부서 봉사자 검수 API(새 메뉴 꺼짐)", 0, [`막히지 않음 ${off}`]);
+  if (off[0] !== 200 || off[1] !== 400) note("부서 봉사자 검수 API(예전 메뉴 공개 값)", 0, [`보기 ${off[0]} · 적기 ${off[1]}`]);
+  if (!fixed) note("봉사자 메뉴 고정(nav3)", 0, ["예전 값으로 저장했을 때 nav3 가 빠짐"]);
   // 손십자가 검수: 부서도 적을 수 있고, 변경 숫자는 부서 '완제품 › 손십자가 › 검수'(n3-c-ins)에, 묵주는 n3-r-ins 에
   const mineCross = await st("/team/inspections", "POST", { itemId: cross, stage: 3, date: day(0), source: "시험 손십자가 검수", checkedQty: 40, defects: {} });
   await post("/admin/inspections", { itemId: cross, stage: 3, date: day(0), source: "관리자 손십자가 검수", checkedQty: 20, defects: {} });

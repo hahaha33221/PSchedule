@@ -541,7 +541,7 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$VH" $B/volunteer/stock/$HL)" = 404
           J="{\"type\":\"in\",\"date\":\"2030-03-01\",\"qty\":{\"$VO\":1}}"; test "$(curl -s -o /dev/null -w '%{http_code}' -H "$VH" -XPOST -d "$J" $B/volunteer/stock/$HL/moves)" = 404
           J="{\"type\":\"in\",\"date\":\"2030-03-01\",\"qty\":{\"$VO\":-1}}"; test "$(curl -s -o /dev/null -w '%{http_code}' -H "$VH" -XPOST -d "$J" $B/volunteer/stock/$VL/moves)" = 400
-          J="{\"type\":\"in\",\"date\":\"2030-03-01\",\"qty\":{\"$VO\":7}}"; VM=$(curl -fs -H "$VH" -XPOST -d "$J" $B/volunteer/stock/$VL/moves | node -pe 'const m=JSON.parse(require("fs").readFileSync(0)).moves[0];if(!m.mine||"enteredBy" in m)process.exit(1);m.id')
+          J="{\"type\":\"in\",\"date\":\"2030-03-01\",\"qty\":{\"$VO\":7}}"; VM=$(curl -fs -H "$VH" -XPOST -d "$J" $B/volunteer/stock/$VL/moves | node -pe 'const m=JSON.parse(require("fs").readFileSync(0)).moves[0];if(!m.mine||m.enteredBy!=="봉사자일")process.exit(1);m.id')
           J="{\"type\":\"out\",\"date\":\"2030-03-02\",\"qty\":{\"$VO\":2}}"; SM=$(curl -fs -H "$H" -XPOST -d "$J" $B/stock/$VL/moves | node -pe 'const d=JSON.parse(require("fs").readFileSync(0));if(d.moves[0].enteredBy!=="봉사자일")process.exit(1);d.moves[1].id')
           J="{\"qty\":{\"$VO\":8}}"; curl -fs -H "$VH" -XPATCH -d "$J" $B/volunteer/stock-moves/$VM | grep -q '"qty":{"'$VO'":8}'
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$VH" -XPATCH -d '{"name":"x"}' $B/volunteer/stock/$VL)" = 405
@@ -574,10 +574,10 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$VH" -XPATCH -d '{"inspectBad":-1}' $B/volunteer/stock-moves/$VM)" = 400
           curl -fs -H "$H" $B/admin/vol-stock-moves | node -e 'const m=JSON.parse(require("fs").readFileSync(0)).moves.find(x=>x.id==='$VM');if(!m||m.inspectBad!==2||m.photos!==3||!m.issue)process.exit(1)'
           # 봉사자 메뉴 공개: 처음엔 입고·출고 중심, 관리자만 바꿈, 모르는 키는 버림
-          curl -fs -H "$VH" $B/volunteer/menu | grep -q '"menu":\["home","notices","in","out"\]'
+          curl -fs -H "$VH" $B/volunteer/menu | grep -q '"menu":\["home","notices","in","out","steps2","nav3"\]'
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$A1")" -XPUT -d '{"menu":["in"]}' $B/admin/vol-menu)" = 403
           curl -fs -H "$H" -XPUT -d '{"menu":["in","out","req","nope"]}' $B/admin/vol-menu | grep -q '"menu":\["req","in","out"\]'
-          curl -fs -H "$VH" $B/volunteer/menu | grep -q '"menu":\["req","in","out"\]'
+          curl -fs -H "$VH" $B/volunteer/menu | grep -q '"menu":\["req","in","out","steps2","nav3"\]'
           # 새 입고·출고 화면(moves2)은 기본으로 꺼져 있고 관리자가 켤 수 있음
           curl -fs -H "$H" $B/admin/vol-menu | grep -q '"keys":\[[^]]*"moves2"'
           curl -fs -H "$H" -XPUT -d '{"menu":["in","out","moves2"]}' $B/admin/vol-menu | grep -q '"menu":\["in","out","moves2"\]'
@@ -791,7 +791,8 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$TH" -XPOST -d '{"scheduleId":'$TO',"date":"2030-06-04","qty":1,"method":"x"}' $B/team/recovery)" = 400
           curl -fs -H "$TH" -XPATCH -d '{"scheduleId":'$TO',"date":"2030-06-04","qty":100,"method":"visit"}' $B/team/recovery/$RC | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(d.total!==100||d.records[0].method!=="visit")process.exit(1)'
           curl -fs -H "$TH" $B/team/home | node -e 'if(JSON.parse(require("fs").readFileSync(0)).recovered!==100)process.exit(1)'
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$VH" $B/team/recovery)" = 403
+          # 부서 봉사자도 '완제품 › 묵주 › 입고'(팀 회수와 같은 기록)를 봄 (봉사자 메뉴 nav3 고정). 다른 팀 API 는 막힘
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$VH" $B/team/recovery)" = 200
           curl -fs -H "$TH" -XDELETE $B/team/recovery/$RC | node -e 'if(JSON.parse(require("fs").readFileSync(0)).total!==0)process.exit(1)'
           curl -fs -H "$H" -XPATCH -d '{"volLeader":false}' $B/admin/users/$(USR teamv) >/dev/null
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$TH" -XPUT -d '{"date":"2030-06-05","need":2}' $B/team/day-need)" = 403
@@ -849,8 +850,8 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$VH" -XPATCH -d '{"content":"x"}' $B/ops/contacts/$CL)" = 403
           curl -fs -H "$VH" -XPATCH -d '{"done":true}' $B/ops/contacts/$CL | JQ 'if(!d.logs.find(x=>x.id==='$CL').done)process.exit(1)'
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$VH" -XDELETE $B/ops/contacts/$CL)" = 403
-          # 단계형 메뉴: 메뉴 공개 설정은 팀 봉사자도 읽음(기본은 꺼짐), 부서 봉사자도 이슈를 쓰고 다른 팀 API 는 여전히 막힘
-          curl -fs -H "$TH" $B/ops/menu | JQ 'if(d.menu.includes("steps2"))process.exit(1)'
+          # 봉사자 메뉴는 '묵주 관리' 분류(단계형 steps2 · 새 메뉴 nav3)로 고정: 저장한 값에 없어도 봉사자에게는 늘 켜짐. 부서 봉사자도 이슈를 쓰고 다른 팀 API 는 여전히 막힘
+          curl -fs -H "$TH" $B/ops/menu | JQ 'if(!d.menu.includes("steps2")||!d.menu.includes("nav3"))process.exit(1)'
           curl -fs -H "$H" $B/admin/vol-menu | grep -q '"steps2"'
           curl -fs -H "$VH" $B/team/issues | JQ 'if(!Array.isArray(d.issues))process.exit(1)'
           curl -fs -H "$VH" -XPOST -d '{"title":"부서 이슈"}' $B/team/issues | JQ 'if(!d.issues.some(x=>x.title==="부서 이슈"&&x.mine))process.exit(1)'

@@ -3674,7 +3674,10 @@ function saveRooms(user, rooms, skip, info) {
   inTx(() => { if (info) q.setSetting.run("meeting_rooms_info", JSON.stringify(info)); q.setSetting.run("meeting_rooms", JSON.stringify(rooms)); q.setSetting.run("meeting_rooms_skip", JSON.stringify(skip)); });
   console.log(`[admin] ${user.login} → 회의실 목록 ${rooms.length}개 · 회의실 아님 ${skip.length}개`);
 }
-const volMenu = () => { try { const v = JSON.parse(q.setting.get("vol_menu")?.value || "null"); return Array.isArray(v) ? v.filter((k) => VOL_MENU_KEYS.includes(k)) : VOL_MENU_DEFAULT; } catch { return VOL_MENU_DEFAULT; } };
+// 봉사자 메뉴는 '묵주 관리' 분류(nav3, 단계형 steps2)로 고정: 저장된 vol_menu 값은 그대로 두고 늘 켠 것으로 봄
+const VOL_MENU_FIXED = ["steps2", "nav3"];
+const volMenuSaved = () => { try { const v = JSON.parse(q.setting.get("vol_menu")?.value || "null"); return Array.isArray(v) ? v.filter((k) => VOL_MENU_KEYS.includes(k)) : VOL_MENU_DEFAULT; } catch { return VOL_MENU_DEFAULT; } }; // 관리자 API 에는 저장한 값 그대로
+const volMenu = () => [...new Set([...volMenuSaved(), ...VOL_MENU_FIXED])];
 // 기록 사진: 줄여 올린 JPG·PNG·WEBP 만, 기록당 4장까지
 const MOVE_PHOTO_MAX = 4;
 function addMovePhoto(m, l, b, user) {
@@ -4931,7 +4934,7 @@ async function api(req, res, path) {
       return send(res, 200, { rooms, skip, info: roomInfo() });
     }
     // 봉사자 메뉴 공개 범위
-    if (path === "/api/admin/vol-menu" && method === "GET") return send(res, 200, { menu: volMenu(), keys: VOL_MENU_KEYS });
+    if (path === "/api/admin/vol-menu" && method === "GET") return send(res, 200, { menu: volMenuSaved(), keys: VOL_MENU_KEYS });
     if (path === "/api/admin/vol-menu" && method === "PUT") {
       const b = await readJson(req);
       if (!Array.isArray(b.menu)) throw bad("메뉴를 확인해 주세요.");

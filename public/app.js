@@ -5689,9 +5689,8 @@
           brand(),
           kindBtn()
         ]),
-        preview ? h("div", { class: "preview-bar", role: "status" }, [h("span", {}, [icon("lock"), ` 관리자 미리보기 · ${team ? "팀" : "부서"} 봉사자 화면${nav3 ? " (새 메뉴)" : ""} · 적은 내용은 실제로 저장돼요`]),
-          h("span", { class: "actions" }, [h("button", { class: "btn btn--ghost btn--sm", type: "button", title: nav3 ? "봉사자에게 지금 공개된 메뉴로 봐요" : "'메뉴 공개'의 새 메뉴(묵주 관리 분류)로 봐요", text: nav3 ? "지금 공개된 메뉴로" : "새 메뉴로", onclick: () => { state.volNavOld = nav3; try { sessionStorage.setItem("ps.volNavOld", nav3 ? "1" : ""); } catch (e) { /* 이번만 */ } const to = team ? "#/thome" : "#/vhome"; if (location.hash !== to) location.hash = to; else render(); } }),
-            h("button", { class: "btn btn--ghost btn--sm", type: "button", text: team ? "부서 화면 보기" : "팀 화면 보기", onclick: () => startVolPreview(team ? "dept" : "team") }), h("button", { class: "btn btn--sm btn--primary", type: "button", text: "미리보기 끝내기", onclick: endVolPreview })])]) : null,
+        preview ? h("div", { class: "preview-bar", role: "status" }, [h("span", {}, [icon("lock"), ` 관리자 미리보기 · ${team ? "팀" : "부서"} 봉사자 화면 · 적은 내용은 실제로 저장돼요`]),
+          h("span", { class: "actions" }, [h("button", { class: "btn btn--ghost btn--sm", type: "button", text: team ? "부서 화면 보기" : "팀 화면 보기", onclick: () => startVolPreview(team ? "dept" : "team") }), h("button", { class: "btn btn--sm btn--primary", type: "button", text: "미리보기 끝내기", onclick: endVolPreview })])]) : null,
         main
       ])
     ]));
@@ -7713,7 +7712,7 @@
   /* ---------- 새 메뉴 (nav3, '묵주 관리_261125' 분류 1단계) ----------
      부서: 재료(입고·출고) · 완제품(묵주·손십자가) → 그 아래 화면, 3단계. 아직 없는 기능은 '준비 중'(만들 때 들어갈 내용을 보여 줌)
      팀: 단계는 그대로, 묶음 이름만 두 개로 (교육 관리 · 수도원 완제품 관리)
-     봉사자에게는 '메뉴 공개'의 nav3 를 켜야 보임. 관리자 미리보기는 늘 새 메뉴 (미리보기 막대에서 '지금 공개된 메뉴'로 바꿔 볼 수 있음) */
+     봉사자 메뉴는 이 분류로 고정 (예전 메뉴·'메뉴 공개' 켜기는 없앰. 예전 주소는 계속 열림) */
   const N3_DEPT = [
     { name: "재료", icon: "db", kids: [
       { key: "min", name: "입고", kids: [["n3-thread-in", "실타래", "list"], ["n3-cut-in", "자른실", "tag"], ["n3-cross-in", "묵주십자가", "star"]] },
@@ -7740,13 +7739,13 @@
   const N3_TABS = N3_DEPT.flatMap((c) => [...(c.links || []), ...(c.kids || []).flatMap((g) => g.kids)]).map((x) => x[0]).filter((k) => k.startsWith("n3-"));
   // 새 메뉴 화면 → 알림 숫자를 셀 예전 메뉴 (입고·출고는 대장을 나눠 세지 않음)
   const n3Menu = (tab) => (/^n3-(thread|cross)-in$/.test(tab) ? "dr2" : /^n3-(thread|cross|cut)-out$/.test(tab) ? "ds2" : tab);
-  const nav3On = () => (state.volPreview ? state.volNavOld !== true : volOn("nav3"));
+  const nav3On = () => true; // 봉사자 메뉴는 늘 새 분류
   const stepCats = (kind) => (kind === "team" && nav3On() ? N3_TEAM : STEP_CATS[kind]);
   const stepOf = (tab) => {
     for (const k of ["team", "dept"]) for (const c of stepCats(k)) { const i = c.steps.findIndex((s) => s[0] === tab); if (i >= 0) return { cat: c, i }; }
     return null;
   };
-  const stepsOn = () => !!state.volPreview || volOn("steps2") || volOn("nav3");
+  const stepsOn = () => true;
   // 아직 없는 화면: 엑셀에 적힌, 만들 때 들어갈 내용
   const N3_SOON = {
   };
@@ -9218,8 +9217,8 @@
     let extraView = null; // 묵주 WBS·교육 기록·봉사자 명단 탭 (비동기로 그린 화면)
     let teamData = null; // 팀 봉사자 탭: { issues, docs, orgs }
     const ins = inspModule("/admin", () => draw(), "검수할 때마다 한 줄씩 적고, 거른 기록을 업체 클레임 근거로 CSV·인쇄로 내보내요. 샘플링이면 불량률은 샘플 수 기준이에요. 팀 봉사자가 적은 기록도 여기에 함께 보여요.");
-    let vols = [], schedules = [], trainings = [], stockMoves = [], volRecords = [], volMenuSet = null;
-    const seg = h("div", { class: "seg ops-tabs", role: "tablist" }, [["schedule", "일정"], ["edu", "교육 기록"], ["roster", "봉사자 명단"], ["issue", "계정 일괄 발급"], ["training", "기본 교육"], ["stock", "입출고 입력"], ["records", "완제품 기록"], ["inspect", "검수 관리"], ["team", "팀 봉사자"], ["wbs", "묵주 WBS"], ["menu", "메뉴 공개"]].map(([k, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(k === tab), text: label, onclick: () => go(k === "schedule" ? "#/volunteers" : `#/volunteers/${k}`) })));
+    let vols = [], schedules = [], trainings = [], stockMoves = [], volRecords = [];
+    const seg = h("div", { class: "seg ops-tabs", role: "tablist" }, [["schedule", "일정"], ["edu", "교육 기록"], ["roster", "봉사자 명단"], ["issue", "계정 일괄 발급"], ["training", "기본 교육"], ["stock", "입출고 입력"], ["records", "완제품 기록"], ["inspect", "검수 관리"], ["team", "팀 봉사자"], ["wbs", "묵주 WBS"]].map(([k, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(k === tab), text: label, onclick: () => go(k === "schedule" ? "#/volunteers" : `#/volunteers/${k}`) })));
     const dateAndTime = (date, start, end) => h("div", { class: "row2" }, [field("날짜", date), h("div", { class: "row2" }, [field("시작", start), end ? field("끝", end) : h("span")])]);
     const saveForm = (form, ok, err, send) => form.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -9330,20 +9329,8 @@
           h("td", { class: "nowrap", text: r.kind === "material" ? "원자재 보유" : `완제품 · ${{ in: "입고", checked: "검수완료", packed: "패키징 완료", out: "출고" }[r.stage] || "입고"}` }), h("td", { class: "nowrap", text: r.group }), h("td", { class: "nowrap", text: r.date }), h("td", { text: r.name || "-" }), h("td", { class: "num nowrap", text: fmtN(r.qty) }), h("td", { class: "muted small", text: r.note }), h("td", { class: "nowrap", text: r.author || "-" })
         ])))
       ])) : h("div", { class: "card empty", text: "아직 봉사자가 적은 완제품 기록이 없어요." });
-      // 메뉴 공개: 고른 메뉴만 봉사자 화면에 보임 (단계적으로 엶)
-      const MENU_LABEL = { nav3: "새 메뉴 (묵주 관리 분류: 재료·완제품, 1단계)", home: "대시보드", schedule: "일정", training: "기본 교육", notices: "공지", wbs: "WBS", req: "추가 전달 물량", in: "입고", out: "출고", recovery: "완제품·제품 관리", moves2: "새 입고·출고 화면 (휴대폰용)", steps2: "단계형 메뉴 (부서·팀 봉사자 새 메뉴)" };
-      const menuView = volMenuSet ? (() => {
-        const boxes = volMenuSet.keys.map((k) => ({ k, el: h("input", { type: "checkbox", checked: volMenuSet.menu.includes(k) }) }));
-        const ok = h("button", { class: "btn btn--primary", type: "button", text: "저장", onclick: () => busy(ok, async () => {
-          volMenuSet = await act(() => api("/admin/vol-menu", { method: "PUT", body: { menu: boxes.filter((x) => x.el.checked).map((x) => x.k) } }));
-          toast("봉사자 메뉴를 저장했어요. 봉사자가 새로고침하면 바뀌어요."); draw();
-        }) });
-        return h("section", { class: "card stack", style: "padding:16px" }, [
-          h("p", { class: "muted small", text: "체크한 메뉴만 봉사자 화면에 보여요. 처음에는 입고·출고 중심(대시보드·공지·입고·출고)으로 열려 있어요. 프로젝트 관리(묵주·손십자가) 요약은 늘 보여요." }),
-          h("div", { class: "vol-menu-grid" }, boxes.map((x) => h("label", { class: "check" }, [x.el, h("span", { text: MENU_LABEL[x.k] || x.k })]))),
-          h("div", { class: "actions actions--start" }, ok)
-        ]);
-      })() : loading();
+      // 예전 '메뉴 공개' 주소: 봉사자 메뉴는 '묵주 관리' 분류로 고정이라 고를 것이 없음
+      const menuView = h("div", { class: "card empty", text: "봉사자 메뉴는 '묵주 관리' 분류로 정해져 있어요. 부서 봉사자: 재료 · 완제품 · 택배 · 소통, 팀 봉사자: 교육 관리 · 수도원 완제품 관리 · 소통. 메뉴를 골라 공개하는 설정은 없어졌어요." });
       setMain("volunteers", [
         h("div", { class: "page-head" }, [
           h("h1", { text: "봉사자 관리" }),
@@ -9403,9 +9390,9 @@
       ]);
     }
     page = { name: "volunteers", reload: async () => {
-      const [u, s, t, m, rc, mn] = await Promise.all([api("/admin/users"), api("/admin/vol-schedules"), api("/admin/vol-trainings"), api("/admin/vol-stock-moves"), api("/admin/vol-records"), api("/admin/vol-menu")]);
+      const [u, s, t, m, rc] = await Promise.all([api("/admin/users"), api("/admin/vol-schedules"), api("/admin/vol-trainings"), api("/admin/vol-stock-moves"), api("/admin/vol-records")]);
       vols = u.users.filter((x) => x.role === "volunteer");
-      schedules = s.schedules; trainings = t.trainings; stockMoves = m.moves; volRecords = rc.records; volMenuSet = mn;
+      schedules = s.schedules; trainings = t.trainings; stockMoves = m.moves; volRecords = rc.records;
       if (tab === "inspect") { await ins.load(); openRef(["inspect", "defect"], (id) => ins.data().inspections.find((x) => x.id === id), ins.dialog); }
       if (tab === "wbs") extraView = await adminWbs();
       if (tab === "edu") extraView = await adminRosaryEdu();
@@ -9437,7 +9424,7 @@
   /* ---------- 시작 ---------- */
   function render() {
     if (!state.user) return;
-    if (state.volPreview === undefined) { try { state.volPreview = sessionStorage.getItem("ps.volPreview") || ""; state.volNavOld = sessionStorage.getItem("ps.volNavOld") === "1"; } catch (e) { state.volPreview = ""; } }
+    if (state.volPreview === undefined) { try { state.volPreview = sessionStorage.getItem("ps.volPreview") || "" } catch (e) { state.volPreview = ""; } }
     if (state.volPreview && !isAdmin()) state.volPreview = "";
     volunteerTheme(state.user.role === "volunteer" || !!state.volPreview, state.volPreview ? state.volPreview === "team" : state.user.volKind === "team");
     if (state.user.mustChangePassword) { layout.main = null; return renderForcedPassword(); }
