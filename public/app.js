@@ -4265,6 +4265,39 @@
     throw new Error("이미지를 충분히 줄이지 못했어요. 다른 이미지를 골라 주세요.");
   }
   const blobToBase64 = (b) => new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = fail; r.readAsDataURL(b); });
+  // 인증이 필요한 사진 주소(API 아래) → Blob 주소. 같은 주소는 한 번만 받음
+  const authPhotoCache = new Map();
+  const authPhotoSrc = (url) => { if (!authPhotoCache.has(url)) authPhotoCache.set(url, fetch(API + url, { headers: { Authorization: "Bearer " + state.token } }).then((r) => (r.ok ? r.blob() : null)).then((b) => (b ? URL.createObjectURL(b) : null)).catch(() => null)); return authPhotoCache.get(url); };
+  /* 사진 칸 (방문 사진·택배 영수증): 누르면 크게, 고르면 바로 올림(줄여서), 지울 수 있는 사진에 X.
+     o: photos [{id, canDelete}] · url(id) 사진 주소 · max · canAdd · add(base64) → 새 photos · del(id) → 새 photos · alt · empty · addText
+     id 가 아직 없는 새 기록은 o.pending 배열을 주면 거기에 모아 두고(저장할 때 올림) 바로 올리지 않음 */
+  function photoPanel(o) {
+    let photos = o.photos || [];
+    const box = h("div", { class: "photo-panel" }), err = errorLine();
+    const fin = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", multiple: true, hidden: true });
+    const count = () => photos.length + (o.pending ? o.pending.length : 0);
+    const draw = () => {
+      const kids = photos.map((p) => { const img = h("img", { class: "move-photo", alt: o.alt || "사진" }); authPhotoSrc(o.url(p.id)).then((u) => { if (u) img.src = u; });
+        return h("span", { class: "move-photos__item" }, [h("button", { type: "button", class: "photo-panel__btn", "aria-label": "사진 크게 보기", onclick: () => authPhotoSrc(o.url(p.id)).then((u) => { if (u) window.open(u, "_blank", "noopener"); }) }, img),
+          p.canDelete ? h("button", { class: "move-photos__x", type: "button", "aria-label": "사진 지우기", html: ICON.close, onclick: async () => { if (!confirm("이 사진을 지울까요?")) return; try { photos = await o.del(p.id); draw(); } catch (ex) { toast(ex.message); } } }) : null]); });
+      const pend = (o.pending || []).map((b, i) => h("span", { class: "move-photos__item is-new" }, [h("img", { class: "move-photo", alt: "올릴 사진", src: URL.createObjectURL(b) }), h("button", { class: "move-photos__x", type: "button", "aria-label": "빼기", html: ICON.close, onclick: () => { o.pending.splice(i, 1); draw(); } })]));
+      fill(box,
+        kids.length || pend.length ? h("div", { class: "move-photos" }, [...kids, ...pend]) : h("p", { class: "muted small", text: o.empty || "아직 사진이 없어요." }),
+        o.canAdd && count() < o.max ? h("div", {}, [h("button", { class: "btn btn--ghost btn--sm", type: "button", onclick: () => fin.click() }, [icon("plus"), `${o.addText || "사진 올리기"} (${count()}/${o.max})`])]) : null,
+        err, fin);
+    };
+    fin.addEventListener("change", async () => {
+      const files = [...fin.files].slice(0, Math.max(0, o.max - count())); fin.value = ""; err.hidden = true;
+      for (const f of files) {
+        try { const b = await shrinkImage(f); if (o.pending) o.pending.push(b); else photos = await o.add(await blobToBase64(b)); }
+        catch (ex) { err.textContent = ex.message; err.hidden = false; break; }
+        draw();
+      }
+      draw();
+    });
+    draw();
+    return box;
+  }
   // 프로젝트 만들기·고치기
   function projectDialog(p, onSaved) {
     const err = errorLine();
@@ -7760,16 +7793,13 @@
   }
   // ---- 재료 › 입고 › 자른실: 작업 대기 실타래('내부 실커팅'으로 출고 − 작업한 실타래) · 자른실 대장(입고 = 작업 기록, 실사 조정) ----
   async function n3Cut() {
-    const [d, st] = await Promise.all([api("/volunteer/cut"), api("/volunteer/stock")]);
+    const d = await api("/volunteer/cut"); // 자른실 대장이 없으면 서버가 이때 만들어서, 대장 목록은 그다음에 받음
+    const st = await api("/volunteer/stock");
     return { d, ledger: st.ledgers.find((l) => l.id === d.ledgerId) || null };
   }
-  function n3NoCut(d, redraw) {
-    return h("div", { class: "card empty n3-soon" }, [h("strong", { text: "자른실 대장이 아직 없어요" }),
-      h("span", { class: "muted small", text: d.canMake ? "자른실 입고·출고·재고를 적을 대장을 만들어요. 품목은 실타래 색과 '기타'예요. 만든 날부터 재고를 새로 세요 (예전 교육별 자른실 수는 '수녀원 전달 현황'에만 보여요)." : "관리자가 자른실 대장을 만들면 여기서 적을 수 있어요." }),
-      d.canMake ? h("span", { class: "actions actions--start" }, h("button", { class: "btn btn--primary btn--sm", type: "button", text: "자른실 대장 만들기", onclick: async () => {
-        if (!confirm("자른실 입출고 대장을 만들까요? 품목은 실타래 색과 '기타'예요.")) return;
-        await act(() => api("/volunteer/cut-ledger", { method: "POST" })); toast("자른실 대장을 만들었어요."); redraw();
-      } })) : null]);
+  function n3NoCut() {
+    return h("div", { class: "card empty n3-soon" }, [h("strong", { text: "자른실 대장을 준비하지 못했어요" }),
+      h("span", { class: "muted small", text: "'묵주' 묶음이 있으면 자른실 대장(단위 개, 품목 = 실타래 색과 '기타')이 저절로 생겨요. 계속 이 글이 보이면 관리자에게 알려 주세요." })]);
   }
   async function n3CutIn() {
     const box = h("div", { class: "stack" });
@@ -7779,7 +7809,7 @@
         h("div", { class: "vm-stats" }, [vmStat("작업 대기", d.waiting.total, d.waiting.total < 0), vmStat("내부 실커팅 출고", d.waiting.byColor.reduce((n, x) => n + x.sent, 0)), vmStat("작업한 실타래", d.waiting.byColor.reduce((n, x) => n + x.worked, 0))]),
         d.waiting.byColor.length ? h("p", { class: "muted small", text: d.waiting.byColor.map((x) => `${x.name} ${fmtN(x.sent - x.worked)}`).join(" · ") }) : null,
         opsHint("'재료 › 출고 › 실타래'에서 출고처를 '내부 실커팅'으로 적은 실타래예요. 작업 기록에 작업한 실타래 수를 적으면 여기서 빠져요.")]);
-      if (!ledger) return fill(box, wait, n3NoCut(d, draw));
+      if (!ledger) return fill(box, wait, n3NoCut());
       const jobOf = (m) => d.jobs.find((j) => m.refType === "cutting" && j.id === m.refId) || null;
       const job = (j) => {
         const opts2 = (ledgerData?.options || []);
@@ -7817,7 +7847,7 @@
     const { d, ledger } = await n3Cut();
     const old = await volGroupPage(VOL_GROUPS[0], "cut", { steps: true });
     const oldBox = h("details", { class: "card n3-old" }, [h("summary", { text: "교육별 자른실 수 (예전 방식 · 수녀원 전달 현황과 같은 값)" }), ...old]);
-    if (!ledger) return [n3NoCut(d, () => render()), oldBox];
+    if (!ledger) return [n3NoCut(), oldBox];
     return [volMovesPage("out", [ledger], { n3: true }), oldBox];
   }
   // 완제품 › 묵주·손십자가 › 검수: 팀 봉사자와 같은 검수 기록. 탭: 검수 입력 · 불량 처리
@@ -8229,6 +8259,28 @@
         }
       });
     };
+    // 방문 사진: 그 수도원의 방문 일정(교육·회수 등)마다. 팀 봉사자·관리자가 올리고, 모두 봄
+    const visitPhotos = (m) => {
+      const wrap = h("div", { class: "small muted", text: "불러오는 중…" });
+      api(`/ops/monasteries/${m.id}/photos`).then((r) => {
+        const withPhotos = r.visits.filter((v) => v.photos.length);
+        const rows = (r.canAdd ? r.visits : withPhotos);
+        if (!rows.length) return fill(wrap, h("p", { class: "muted small", text: r.visits.length ? "아직 올린 방문 사진이 없어요. 팀 봉사자가 올리면 여기에 날짜별로 보여요." : "이 수도원에 방문 일정이 없어요. 교육 일정을 적으면 그 날짜에 사진을 올릴 수 있어요." }));
+        const visitRow = (v) => h("div", { class: "visit-photos__day" }, [
+          h("div", { class: "visit-photos__head" }, [h("strong", { text: shortDate(v.date) }), h("span", { class: "muted small", text: [v.title && v.title !== m.name ? v.title : "", v.startTime, v.photos.length ? `${v.photos.length}장` : ""].filter(Boolean).join(" · ") })]),
+          photoPanel({ photos: v.photos, url: (id) => `/ops/visit-photos/${id}`, max: r.max, canAdd: r.canAdd, alt: `${shortDate(v.date)} 방문 사진`, empty: "아직 사진이 없어요.", addText: "사진 올리기",
+            add: async (data) => (await api(`/ops/visits/${v.id}/photos`, { method: "POST", body: { data } })).visits.find((x) => x.id === v.id).photos,
+            del: async (id) => (await api(`/ops/visit-photos/${id}`, { method: "DELETE" })).visits.find((x) => x.id === v.id)?.photos || [] })]);
+        // 사진을 올릴 수 있으면 사진 없는 방문은 접어 둠 (최근 날짜부터)
+        const empty = r.canAdd ? rows.filter((v) => !v.photos.length) : [];
+        fill(wrap, h("div", { class: "visit-photos" }, [
+          ...withPhotos.map(visitRow),
+          withPhotos.length ? null : h("p", { class: "muted small", text: "아직 올린 방문 사진이 없어요." }),
+          empty.length ? h("details", { class: "vm-extra", open: !withPhotos.length }, [h("summary", { text: `사진 올릴 방문 고르기 (${empty.length}회)` }), ...empty.map(visitRow)]) : null,
+          r.canAdd ? h("p", { class: "muted small", text: `사진은 고르면 바로 올라가요 (방문마다 ${r.max}장까지). 지우기는 올린 사람과 관리자만 해요.` }) : null]));
+      }, () => { wrap.textContent = "방문 사진을 불러오지 못했어요."; });
+      return wrap;
+    };
     const edit = (m) => {
       const ro = !d.canEdit;
       const status = opsSel(Object.entries(MON_STATUS), m.status); status.disabled = ro;
@@ -8247,7 +8299,8 @@
         field("수도회 이름", mname, "바꾸면 이어진 방문 일정 제목도 같이 바뀌어요"), field("진행 상태", status), issueField, field("담당 수녀·수사", cname),
         h("div", { class: "field" }, [h("span", { class: "field__label", text: "연락처" }), phoneBox(m.phone) || h("p", { class: "small muted", text: "적은 연락처가 없어요." }), phone ? h("details", { class: "vm-extra" }, [h("summary", { text: "연락처 고치기 (리더 봉사자·관리자)" }), phone]) : null]),
         field("주소", addr), field("메모", note),
-        h("div", { class: "field" }, [h("span", { class: "field__label", text: "상태 이력" }), hist])
+        h("div", { class: "field" }, [h("span", { class: "field__label", text: "상태 이력" }), hist]),
+        h("div", { class: "field" }, [h("span", { class: "field__label", text: "방문 사진 (날짜별)" }), visitPhotos(m)])
       ], {
         ask: ro ? null : "이대로 고칠까요?",
         save: ro ? null : async () => {
@@ -8340,7 +8393,8 @@
       h("span", { class: `ship-chip is-${s.partyType}`, text: SHIP_PARTY[s.partyType] }), h("span", { class: `ship-chip is-${s.partyType}` + (s.kind ? "" : " is-none"), text: shipKind(s) }),
       s.carrier || s.trackingNo ? h("i", { class: "ship-sep", "aria-hidden": "true" }) : null,
       s.carrier ? h("span", { class: "ship-chip is-line", text: s.carrier }) : null, s.trackingNo ? h("span", { class: "ship-chip is-line", text: `송장 ${s.trackingNo}` }) : null,
-      s.recoveryId ? h("span", { class: "ship-chip is-line is-ok", text: "회수·검수 대기로 넘김" }) : null]),
+      s.recoveryId ? h("span", { class: "ship-chip is-line is-ok", text: "회수·검수 대기로 넘김" }) : null,
+      s.photos?.length ? h("span", { class: "ship-chip is-line", text: `영수증 ${s.photos.length}장` }) : null]),
     h("span", { class: "ship-card__meta" }, [
       h("span", {}, [icon("cal"), [s.sentDate ? `발송 ${shortDate(s.sentDate)}` : "", s.arrivedDate ? `도착 ${shortDate(s.arrivedDate)}` : ""].filter(Boolean).join(" · ") || "날짜 안 적음"]),
       h("span", {}, [icon("user"), `담당자: ${s.handler || s.author || "-"}`])]),
@@ -8420,6 +8474,14 @@
       const status = opsSel(Object.entries(SHIP_STATUS), s?.status || (inbound ? "sent" : "ready"));
       const sent = h("input", { type: "date", value: s?.sentDate || "" }), arrived = h("input", { type: "date", value: s?.arrivedDate || "" });
       const note = h("textarea", { rows: "2", maxlength: "500" }, s?.note || "");
+      // 택배 영수증 사진 (4장까지): 부서 봉사자·관리자가 올림. 새 택배는 저장할 때 같이 올림
+      const pendingReceipts = [];
+      const canReceipt = s ? !!s.canPhoto : !!d.canPhoto;
+      const receiptField = canReceipt || s?.photos?.length ? h("div", { class: "field" }, [h("span", { class: "field__label", text: "택배 영수증 사진 (선택, 4장까지)" }),
+        photoPanel({ photos: s?.photos || [], url: (id) => `/ops/shipment-photos/${id}`, max: 4, canAdd: canReceipt, alt: "택배 영수증 사진", empty: canReceipt ? "영수증을 찍어 올려 두면 나중에 찾기 쉬워요." : "올린 영수증이 없어요.", addText: "영수증 사진 올리기", pending: s ? null : pendingReceipts,
+          add: async (data) => { const r = await api(`/ops/shipments/${s.id}/photos`, { method: "POST", body: { data } }); d = { ...d, ...r }; draw(); return r.shipments.find((x) => x.id === s.id).photos; },
+          del: async (id) => { const r = await api(`/ops/shipment-photos/${id}`, { method: "DELETE" }); d = { ...d, ...r }; draw(); return r.shipments.find((x) => x.id === s.id)?.photos || []; } }),
+        s ? h("small", { class: "muted", text: "사진은 고르면 바로 올라가요." }) : null]) : null;
       const statusHint = inbound ? `자동으로 바뀌지 않아요. 택배를 받으면 직접 '도착'으로 바꿔 주세요.${s?.recoveryId ? " 회수·검수 대기로 넘어간 택배라 고치면 회수 기록도 함께 바뀌어요." : " 검수 택배는 도착으로 바꾸면 검수 대기로 넘어가요."}` : "자동으로 바뀌지 않아요. 택배를 보내면 직접 '발송'으로 바꿔 주세요.";
       opsSheet(s ? (inbound ? "받을 택배" : "보낼 택배") : inbound ? "받을 택배 적기" : "보낼 택배 적기", [
         h("div", { class: "row2" }, [field(inbound ? "보낸 곳" : "받는 곳", party), field("상태", status, statusHint)]), monF, nameF,
@@ -8428,13 +8490,19 @@
         h("div", { class: "row2" }, [field("내용물", contents), field("수량", qty)]),
         h("div", { class: "row2" }, [field("택배사", h("span", {}, [carrier, carriers])), field("송장번호", track)]),
         h("div", { class: "row2" }, [field("발송일", sent), field("도착일", arrived)]), field("메모", note),
-        inbound ? h("details", { class: "vm-extra", open: !!s?.address }, [h("summary", { text: "보낸 곳 주소 (선택, 받는 택배에는 안 적어도 돼요)" }), addrRow]) : null
+        inbound ? h("details", { class: "vm-extra", open: !!s?.address }, [h("summary", { text: "보낸 곳 주소 (선택, 받는 택배에는 안 적어도 돼요)" }), addrRow]) : null,
+        receiptField
       ], {
         save: async () => {
           const body = { direction: dir, kind: kind.value, partyType: party.value, monasteryId: party.value === "monastery" ? mon.value : null, partyName: party.value === "monastery" ? "" : pname.value, address: addr.value, carrier: carrier.value, trackingNo: track.value, contents: contents.value, qty: qty.value, status: status.value, sentDate: sent.value, arrivedDate: arrived.value, note: note.value, ...(s ? {} : { handlerId: state.user.id }) };
           const r = await askSync((sync) => api(s ? `/ops/shipments/${s.id}` : "/ops/shipments", { method: s ? "PATCH" : "POST", body: sync ? { ...body, syncRecovery: sync } : body }), true);
           if (!r) return false;
           d = { ...d, ...r };
+          // 새 택배: 고른 영수증 사진을 이어서 올림 (하나라도 안 되면 알려 줌, 택배는 저장된 채로)
+          if (!s && r.id && pendingReceipts.length) {
+            try { for (const b of pendingReceipts) d = { ...d, ...(await api(`/ops/shipments/${r.id}/photos`, { method: "POST", body: { data: await blobToBase64(b) } })) }; }
+            catch (ex) { toast(`택배는 저장했지만 영수증 사진을 올리지 못했어요: ${ex.message}`); draw(); return; }
+          }
           toast(r.notice || (status.value === "arrived" && inbound ? "도착 처리했어요." : "저장했어요.")); draw();
         },
         del: s?.canDelete ? async () => {

@@ -571,6 +571,26 @@ function addUnitColumns(db) {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE INDEX IF NOT EXISTS stock_move_photos_move ON stock_move_photos (move_id);
+    -- 수도원 방문 사진: 방문 일정(교육·회수 등)마다 여러 장. 팀 봉사자·관리자가 올리고 모두 봄
+    CREATE TABLE IF NOT EXISTS visit_photos (
+      id          INTEGER PRIMARY KEY,
+      schedule_id INTEGER NOT NULL REFERENCES vol_schedules(id) ON DELETE CASCADE,
+      mime        TEXT NOT NULL,
+      data        BLOB NOT NULL,
+      created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS visit_photos_schedule ON visit_photos (schedule_id);
+    -- 택배 영수증 사진: 택배 한 건마다 4장까지 (부서 봉사자·관리자)
+    CREATE TABLE IF NOT EXISTS shipment_photos (
+      id          INTEGER PRIMARY KEY,
+      shipment_id INTEGER NOT NULL REFERENCES shipments(id) ON DELETE CASCADE,
+      mime        TEXT NOT NULL,
+      data        BLOB NOT NULL,
+      created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS shipment_photos_shipment ON shipment_photos (shipment_id);
     CREATE TABLE IF NOT EXISTS stock_qty (
       move_id   INTEGER NOT NULL REFERENCES stock_moves(id) ON DELETE CASCADE,
       option_id INTEGER NOT NULL REFERENCES stock_options(id) ON DELETE CASCADE,

@@ -215,7 +215,9 @@ const note = (key, w, list) => { for (const p of new Set(list)) { const k = `${k
   const xl = await post(`/project-items/${gid}/ledgers`, { name: "묵주십자가 입출고", unit: "개", options: ["워터마크", "로고십자가", "손십자가"] });
   const xo = xl.options || (await call(`/stock/${xl.ledger.id}`)).options;
   await post(`/stock/${xl.ledger.id}/moves`, { type: "in", date: day(-3), qty: { [xo[0].id]: 5000, [xo[1].id]: 300 } });
-  const cutL = (await post("/volunteer/cut-ledger", {})).ledgerId;
+  // 자른실 대장은 저절로 생김 (부서 봉사자가 자른실 화면을 열면 바로 있음, 관리자 버튼 없이)
+  const cutL = (await call("/volunteer/cut", "GET", null, tok.dept)).ledgerId;
+  if (!cutL || (await call("/volunteer/cut-ledger", "POST", {})).ledgerId !== cutL) note("자른실 대장 저절로 만들기", 0, [`대장 ${cutL}`]);
   const co = (await call(`/volunteer/stock/${cutL}`)).options;
   const vo = (b, l = led.ledger.id) => post(`/volunteer/stock/${l}/moves`, { type: "out", date: day(0), confirmed: true, ...b });
   await vo({ qty: { [opts[0].id]: 30 }, dest: "cut" });
@@ -227,6 +229,22 @@ const note = (key, w, list) => { for (const p of new Set(list)) { const k = `${k
   const sh = (await call(`/volunteer/stock/${cutL}`)).moves.find((m) => m.id === cm.newMoveId)?.shipment;
   const ed = (await call(`/volunteer/projects/${pj}`)).visits?.find((v) => v.id === edu[0]);
   if (!sh || !ed || ed.threadMoves !== 400 || ed.crossMoves !== 120) note("재료 출고(새 메뉴)", 0, [`같이 보냄 ${!!sh} · 교육 실 ${ed?.threadMoves} 십자가 ${ed?.crossMoves}`]);
+  // 수도원 방문 사진: 팀 봉사자·관리자가 올림(부서·직원은 못 올림), 모두 봄, 지우기는 올린 사람·관리자. 사진이 있는 교육은 못 지움
+  const sa = async (path, method, body, t) => (await fetch(`${B}/api${path}`, { method, headers: { Authorization: `Bearer ${t}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined })).status;
+  const vp = [await sa(`/ops/visits/${edu[0]}/photos`, "POST", { data: PNG }, tok.team), await sa(`/ops/visits/${edu[0]}/photos`, "POST", { data: PNG }, tok.dept), await sa(`/ops/visits/${edu[0]}/photos`, "POST", { data: "aGVsbG8=" }, tok.team)];
+  const vpl = await call(`/ops/monasteries/${mid}/photos`, "GET", null, tok.dept), vph = vpl.visits.find((v) => v.id === edu[0])?.photos || [];
+  const vpd = vph[0] ? [await sa(`/ops/visit-photos/${vph[0].id}`, "GET", null, tok.staff), await sa(`/ops/visit-photos/${vph[0].id}`, "DELETE", null, tok.leader)] : [];
+  await call(`/ops/visits/${edu[5]}/photos`, "POST", { data: PNG }, tok.team);
+  const vdel = await sa(`/team/orgs/${edu[5]}`, "DELETE", null, tok.leader);
+  if (vp.join() !== "201,403,400" || vph.length !== 1 || vpl.canAdd || vph[0].canDelete || vpd.join() !== "200,403" || vdel !== 400) note("수도원 방문 사진", 0, [`올리기 ${vp} · 목록 ${vph.length} · 보기·남이 지우기 ${vpd} · 교육 지우기 ${vdel}`]);
+  // 택배 영수증 사진: 부서 봉사자·관리자 (팀 봉사자는 못 올림), 4장까지
+  const shipId = (await call("/ops/shipments", "GET", null, tok.dept)).shipments[0].id;
+  const rp = [await sa(`/ops/shipments/${shipId}/photos`, "POST", { data: PNG }, tok.dept), await sa(`/ops/shipments/${shipId}/photos`, "POST", { data: PNG }, tok.team)];
+  for (let i = 0; i < 3; i++) await call(`/ops/shipments/${shipId}/photos`, "POST", { data: PNG }, tok.dept);
+  rp.push(await sa(`/ops/shipments/${shipId}/photos`, "POST", { data: PNG }, tok.dept));
+  const rs = (await call("/ops/shipments", "GET", null, tok.team)).shipments.find((x) => x.id === shipId);
+  rp.push(await sa(`/ops/shipment-photos/${rs.photos[0].id}`, "GET", null, tok.team), await sa(`/ops/shipment-photos/${rs.photos[0].id}`, "DELETE", null, tok.team), await sa(`/ops/shipment-photos/${rs.photos[0].id}`, "DELETE", null, tok.dept));
+  if (rp.join() !== "201,403,400,200,403,200" || rs.photos.length !== 4 || rs.canPhoto) note("택배 영수증 사진", 0, [`${rp} · ${rs.photos.length}장`]);
   // 완제품(2단계 B, 묵주): 부서가 입고(=팀 회수) → 검수 → 재검수 → 삽지 대장 → 패키징(삽지) → 출고, 숫자가 이어지는지
   const recSt = await st("/team/recovery", "POST", { scheduleId: edu[0], date: day(0), qty: 500, method: "visit", note: "시험 입고", confirmed: true });
   const insId = (await post("/admin/inspections", { itemId: gid, stage: 3, date: day(0), source: "시험 수도원 검수", checkedQty: 400, defects: { [(await call("/team/inspections")).types[0]]: 30 } })).id;

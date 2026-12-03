@@ -2450,3 +2450,12 @@ button.tl-moved__title { cursor: pointer; }
 /* 새 메뉴: 접어 둔 예전 기록 (합계에 안 들어감) */
 .n3-old { padding: 12px 14px; display: grid; gap: 10px; }
 .n3-old > summary { cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--ink-2); }
+/* 사진 칸 (방문 사진 · 택배 영수증) */
+.photo-panel { display: grid; gap: 8px; }
+.photo-panel__btn { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 8px; }
+.visit-photos { display: grid; gap: 12px; }
+.visit-photos__day { display: grid; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); }
+.visit-photos__day:first-child { border-top: 0; padding-top: 0; }
+.visit-photos__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.visit-photos__head .muted { overflow-wrap: anywhere; }
+.vm-extra .visit-photos__day:first-of-type { border-top: 0; }
