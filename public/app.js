@@ -6465,6 +6465,25 @@
     if (visits.length) draw();
     return box;
   }
+  // 수녀원 전달 현황 아래 '방문 사진': 사진이 있는 수도원마다 펼치면 날짜별 사진 (여기서는 보기만, 올리기·지우기는 '수도회 확인')
+  function visitPhotosCard() {
+    const box = h("section", { class: "card vol__card visit-photos-card" }, [h("div", { class: "card__head" }, [h("h2", { class: "card__title", text: "방문 사진" }), h("span", { class: "muted small", text: "수도원별 · 날짜별" })]), h("p", { class: "muted small", text: "불러오는 중…" })]);
+    api("/ops/visit-photos").then((r) => {
+      const list = h("div", { class: "visit-photos-card__list" }, r.monasteries.map((m) => {
+        const body = h("div", { class: "small muted", text: "불러오는 중…" });
+        let loaded = false;
+        return h("details", { class: "vm-extra visit-photos-card__mon", ontoggle: (e) => {
+          if (!e.currentTarget.open || loaded) return; loaded = true;
+          api(`/ops/monasteries/${m.id}/photos`).then((p) => fill(body, h("div", { class: "visit-photos" }, p.visits.filter((v) => v.photos.length).map((v) => h("div", { class: "visit-photos__day" }, [
+            h("div", { class: "visit-photos__head" }, [h("strong", { text: shortDate(v.date) }), h("span", { class: "muted small", text: [v.startTime, `${v.photos.length}장`].filter(Boolean).join(" · ") })]),
+            photoPanel({ photos: v.photos.map((x) => ({ id: x.id })), url: (id) => `/ops/visit-photos/${id}`, max: p.max, canAdd: false, alt: `${m.name} ${shortDate(v.date)} 방문 사진` })])))), () => { body.textContent = "사진을 불러오지 못했어요."; loaded = false; });
+        } }, [h("summary", { text: `${m.name} · ${m.days}회 방문 · ${m.n}장 (최근 ${shortDate(m.last)})` }), body]);
+      }));
+      fill(box, box.firstChild, r.monasteries.length ? list : h("p", { class: "muted small", text: "아직 올린 방문 사진이 없어요. 팀 봉사자가 교육·회수 때 올리면 여기에 수도원별로 보여요." }),
+        h("p", { class: "muted small", text: "사진을 누르면 크게 보여요. 사진은 팀 봉사자와 관리자가 '수도회 확인'에서 올려요." }));
+    }, () => fill(box, box.firstChild, h("p", { class: "muted small", text: "방문 사진을 불러오지 못했어요." })));
+    return box;
+  }
   // 대장마다 입출고 기록 (입고·출고 칸에 최근 기록을 보여 주려고)
   const volLedgerDetails = (ls) => Promise.all(ls.map((l) => api(`/volunteer/stock/${l.id}`).catch(() => null)));
   // WBS: 관리자 상세 프로세스와 같은 모양의 틀 (항목은 준비 중)
@@ -8717,7 +8736,7 @@
       case "tins5": return teamInspect("daily", { bare: true });
       case "dr1": return opsShipments("in", false);
       case "dr2": return volGroupPage(VOL_GROUPS[0], "in", { steps: true });
-      case "ds1": return volGroupPage(VOL_GROUPS[0], "req", { steps: true });
+      case "ds1": return [...(await volGroupPage(VOL_GROUPS[0], "req", { steps: true })), visitPhotosCard()];
       case "ds2": return volGroupPage(VOL_GROUPS[0], "out", { steps: true });
       case "ds3": return opsShipments("out", false);
       case "df1": return volGroupPage(VOL_GROUPS[0], "recovery", { steps: true });

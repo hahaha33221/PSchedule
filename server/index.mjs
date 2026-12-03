@@ -2707,6 +2707,10 @@ async function opsRoute(req, res, user, path, method) {
     return ok(405, { error: "Method not allowed" });
   }
   // 수도원 방문 사진: 보기는 모두(직원·봉사자), 올리기는 팀 봉사자·관리자, 지우기는 올린 사람과 관리자
+  // 사진이 있는 수도원 목록 (수녀원 전달 현황 아래 '방문 사진'): 사진 수 · 방문 횟수 · 최근 방문일
+  if (path === "/api/ops/visit-photos" && method === "GET") {
+    return ok(200, { monasteries: db.prepare("SELECT m.id, m.name, count(p.id) AS n, count(DISTINCT s.id) AS days, max(s.date) AS last FROM visit_photos p JOIN vol_schedules s ON s.id = p.schedule_id JOIN monasteries m ON m.id = s.monastery_id GROUP BY m.id ORDER BY last DESC, m.name").all() });
+  }
   const mpm = path.match(/^\/api\/ops\/monasteries\/(\d+)\/photos$/);
   if (mpm && method === "GET") {
     if (!db.prepare("SELECT 1 FROM monasteries WHERE id = ?").get(Number(mpm[1]))) throw notFound("수도회");

@@ -237,6 +237,8 @@ const note = (key, w, list) => { for (const p of new Set(list)) { const k = `${k
   await call(`/ops/visits/${edu[5]}/photos`, "POST", { data: PNG }, tok.team);
   const vdel = await sa(`/team/orgs/${edu[5]}`, "DELETE", null, tok.leader);
   if (vp.join() !== "201,403,400" || vph.length !== 1 || vpl.canAdd || vph[0].canDelete || vpd.join() !== "200,403" || vdel !== 400) note("수도원 방문 사진", 0, [`올리기 ${vp} · 목록 ${vph.length} · 보기·남이 지우기 ${vpd} · 교육 지우기 ${vdel}`]);
+  const vsum = (await call("/ops/visit-photos", "GET", null, tok.dept)).monasteries.find((x) => x.id === mid);
+  if (!vsum || vsum.n !== 1) note("수녀원 전달 현황 방문 사진 목록", 0, [JSON.stringify(vsum)]);
   // 택배 영수증 사진: 부서 봉사자·관리자 (팀 봉사자는 못 올림), 4장까지
   const shipId = (await call("/ops/shipments", "GET", null, tok.dept)).shipments[0].id;
   const rp = [await sa(`/ops/shipments/${shipId}/photos`, "POST", { data: PNG }, tok.dept), await sa(`/ops/shipments/${shipId}/photos`, "POST", { data: PNG }, tok.team)];
