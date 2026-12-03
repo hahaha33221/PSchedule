@@ -164,7 +164,7 @@ export const TOPICS = {
   pack: { label: "패키징", admin: "volunteers", link: "volunteers/records" },
   fout: { label: "완제품 출고", admin: "volunteers", link: "volunteers/records" },
   defect: { label: "불량 처리", team: "tins4", team0: "tinsp", admin: "volunteers", link: "volunteers/inspect" },
-  daily: { label: "하루 봉사 기록", team: "tins5", team0: "tinsp", admin: "volunteers", link: "volunteers/team" },
+  daily: { label: "하루 봉사 기록", admin: "volunteers", link: "volunteers/team" }, // 팀 메뉴에서 뺐으니 봉사자 알림 숫자에도 안 셈 (관리자만)
   issue: { label: "이슈", team: "tissues", team0: "tissues", dept: "vissues", admin: "volunteers", link: "volunteers/team" },
   board: { label: "게시판", team: "vboard", team0: "vboard", dept: "vboard", dept0: "vboard", admin: "board", link: "board" },
   docs: { label: "검수 기준 자료", admin: "volunteers", link: "volunteers/team" },

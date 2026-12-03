@@ -5599,7 +5599,7 @@
     // 합친 단계의 예전 주소 → 새 화면 (교육 결과 → 교육 일정·결과, 회수 받기 → 회수)
     if (team && steps && { tedu3: 1, tmake3: 1 }[name]) return location.replace({ tedu3: "#/tedu2", tmake3: "#/tmake2" }[name]);
     if (["tdocs", "vdeadlines"].includes(name)) return location.replace(team ? "#/thome" : "#/vhome"); // 없앤 화면(자료실·역할, 데드라인 일정)의 예전 주소
-    const tab = team ? ([...TEAM_TABS, "vnotices", "vboard", ...(steps ? [...teamSteps, "tedu4", "vcontacts", "vschedule"] : []), "alerts"].includes(name) ? name : "thome") : ["vschedule", "vtraining", "vstock", "vprojects", "vp", "vnotices", "vboard", ...(steps ? [...deptSteps, "vissues", "vcontacts"] : []), "alerts"].includes(name) ? name : "vhome";
+    const tab = team ? ([...TEAM_TABS, "vnotices", "vboard", ...(steps ? [...teamSteps, "tins5", "tedu4", "vcontacts", "vschedule"] : []), "alerts"].includes(name) ? name : "thome") : ["vschedule", "vtraining", "vstock", "vprojects", "vp", "vnotices", "vboard", ...(steps ? [...deptSteps, "vissues", "vcontacts"] : []), "alerts"].includes(name) ? name : "vhome";
     const vpView = tab === "vp" ? location.hash.split("/")[3] || "" : null; // 요약 / wbs / in / req / out
     document.title = `봉사자 · ${TITLE}`;
     // 왼쪽 메뉴: 직원 화면과 같은 틀 (묵주 아래에 입출고를 접고 펴기)
@@ -5755,6 +5755,7 @@
         const st = stepOf(tab);
         if (nav3 && !team && n3Where(tab)) { const w = n3Where(tab), kids = n3Frame(tab, await n3Screen(tab, id)); if (seq === volSeq) document.title = `${w.label} · ${TITLE}`; return show(kids); }
         if (st) { document.title = `${st.cat.steps[st.i][1]} · ${TITLE}`; return show(stepFrame(tab, await stepScreen(tab), team)); }
+        if (team && tab === "tins5") { document.title = `하루 봉사 기록 · ${TITLE}`; return show([h("h1", { class: "vol__hello", text: "하루 봉사 기록" }), ...[].concat(await stepScreen(tab))]); } // 메뉴에서 뺀 화면: 예전 주소·관리자 알림으로만 열림
         if (tab === (team ? "thome" : "vhome")) return show(await opsHome(team));
         if (tab === "vissues") return show(await teamIssues());
         if (tab === "vcontacts" || tab === "tedu4") return show([h("h1", { class: "vol__hello", text: "연락·문의 기록" }), ...(await opsContacts(team))]);
@@ -7753,7 +7754,7 @@
     team: [
       { key: "edu", name: "교육", icon: "people", steps: [["tedu1", "수도회 확인"], ["tedu2", "교육 일정·결과"]] },
       { key: "make", name: "제작·회수", icon: "db", steps: [["tmake1", "제작 진행"], ["tmake2", "회수"]] },
-      { key: "ins", name: "검수", icon: "check", steps: [["tins1", "검수 기준 보기"], ["tins2", "내 조·봉사일 확인"], ["tins3", "검수 입력"], ["tins4", "불량 처리"], ["tins5", "하루 봉사 기록"]] }
+      { key: "ins", name: "검수", icon: "check", steps: [["tins1", "검수 기준 보기"], ["tins2", "내 조·봉사일 확인"], ["tins3", "검수 입력"], ["tins4", "불량 처리"]] } // 7단계 '하루 봉사 기록'(tins5)은 메뉴에서만 뺌: 예전 주소 #/tins5 와 서버 기능·표(team_daily)는 그대로
     ],
     dept: [
       { key: "recv", name: "받기", icon: "db", steps: [["dr1", "택배 수신"], ["dr2", "입고"]] },
