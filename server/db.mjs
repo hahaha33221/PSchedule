@@ -581,6 +581,68 @@ function addUnitColumns(db) {
       created_at  TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE INDEX IF NOT EXISTS visit_photos_schedule ON visit_photos (schedule_id);
+    -- 수도회 대표 사진: 수도회마다 1장 (팀 봉사자·관리자가 올림, 모두 봄)
+    CREATE TABLE IF NOT EXISTS monastery_covers (
+      monastery_id INTEGER PRIMARY KEY REFERENCES monasteries(id) ON DELETE CASCADE,
+      mime         TEXT NOT NULL,
+      data         BLOB NOT NULL,
+      created_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    -- 수도회 담당: 팀 봉사자에게 수도회를 맡김('내가 맡은 수도회'). 관리자·팀 리더 봉사자가 정함
+    CREATE TABLE IF NOT EXISTS monastery_assignees (
+      monastery_id INTEGER NOT NULL REFERENCES monasteries(id) ON DELETE CASCADE,
+      user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (monastery_id, user_id)
+    );
+    -- 실 봉사자 작업 전달: 실 봉사자(부서 봉사자 계정)가 자른 실을 적고 전달 → 관리자·리더가 받을 때 수량을 확인(받은 수량)하면 자른실 대장에 입고
+    CREATE TABLE IF NOT EXISTS cut_handins (
+      id         INTEGER PRIMARY KEY,
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      date       TEXT NOT NULL,
+      option_id  INTEGER REFERENCES stock_options(id) ON DELETE SET NULL,
+      raw_qty    INTEGER,
+      cut_qty    INTEGER NOT NULL,
+      note       TEXT NOT NULL DEFAULT '',
+      status     TEXT NOT NULL DEFAULT 'sent' CHECK (status IN ('sent', 'received')),
+      recv_qty   INTEGER,
+      recv_note  TEXT NOT NULL DEFAULT '',
+      recv_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      recv_at    TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS cut_handins_user ON cut_handins (user_id, date);
+    -- 우선 전달 요청: 관리자·리더가 실 봉사자에게 보냄 (그 사람이 전달하면 끝난 것으로)
+    CREATE TABLE IF NOT EXISTS cut_requests (
+      id         INTEGER PRIMARY KEY,
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      note       TEXT NOT NULL DEFAULT '',
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      done_at    TEXT
+    );
+    -- 실타래 검수 기준: 항목(예: 보풀) + 정상·불량 사진. 관리자·리더 봉사자가 적고, 모두 봄
+    CREATE TABLE IF NOT EXISTS thread_criteria (
+      id         INTEGER PRIMARY KEY,
+      title      TEXT NOT NULL,
+      body       TEXT NOT NULL DEFAULT '',
+      sort       INTEGER NOT NULL DEFAULT 0,
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS thread_criteria_photos (
+      id          INTEGER PRIMARY KEY,
+      criteria_id INTEGER NOT NULL REFERENCES thread_criteria(id) ON DELETE CASCADE,
+      kind        TEXT NOT NULL CHECK (kind IN ('ok', 'bad')),
+      mime        TEXT NOT NULL,
+      data        BLOB NOT NULL,
+      created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+    );
     -- 택배 영수증 사진: 택배 한 건마다 4장까지 (부서 봉사자·관리자)
     CREATE TABLE IF NOT EXISTS shipment_photos (
       id          INTEGER PRIMARY KEY,
@@ -894,6 +956,9 @@ function addOpsTables(db) {
     );
     CREATE INDEX IF NOT EXISTS contact_logs_due ON contact_logs (done, due_date);
   `);
+  // 검수 봉사일: 끝 시간 · 구분(평일 저녁 evening · 주말 weekend, 빈 값은 구분 없음). 빈 칸만 더함
+  if (!has("team_shifts", "end_time")) db.exec("ALTER TABLE team_shifts ADD COLUMN end_time TEXT NOT NULL DEFAULT ''");
+  if (!has("team_shifts", "slot")) db.exec("ALTER TABLE team_shifts ADD COLUMN slot TEXT NOT NULL DEFAULT ''");
   if (!has("vol_schedules", "monastery_id")) db.exec("ALTER TABLE vol_schedules ADD COLUMN monastery_id INTEGER REFERENCES monasteries(id) ON DELETE SET NULL");
   if (!has("vol_requests", "monastery_id")) db.exec("ALTER TABLE vol_requests ADD COLUMN monastery_id INTEGER REFERENCES monasteries(id) ON DELETE SET NULL");
   if (!has("team_recovery", "shipment_id")) db.exec("ALTER TABLE team_recovery ADD COLUMN shipment_id INTEGER REFERENCES shipments(id) ON DELETE SET NULL");

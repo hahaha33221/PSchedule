@@ -5599,7 +5599,7 @@
     // 합친 단계의 예전 주소 → 새 화면 (교육 결과 → 교육 일정·결과, 회수 받기 → 회수)
     if (team && steps && { tedu3: 1, tmake3: 1 }[name]) return location.replace({ tedu3: "#/tedu2", tmake3: "#/tmake2" }[name]);
     if (["tdocs", "vdeadlines"].includes(name)) return location.replace(team ? "#/thome" : "#/vhome"); // 없앤 화면(자료실·역할, 데드라인 일정)의 예전 주소
-    const tab = team ? ([...TEAM_TABS, "vnotices", "vboard", ...(steps ? [...teamSteps, "tins5", "tedu4", "vcontacts", "vschedule"] : []), "alerts"].includes(name) ? name : "thome") : ["vschedule", "vtraining", "vstock", "vprojects", "vp", "vnotices", "vboard", ...(steps ? [...deptSteps, "vissues", "vcontacts"] : []), "alerts"].includes(name) ? name : "vhome";
+    const tab = team ? ([...TEAM_TABS, "vnotices", "vboard", ...(steps ? [...teamSteps, "tins5", "tedu4", "vcontacts", "vschedule", "tmoncomm", "tcutmgr"] : []), "alerts"].includes(name) ? name : "thome") : ["vschedule", "vtraining", "vstock", "vprojects", "vp", "vnotices", "vboard", ...(steps ? [...deptSteps, "vissues", "vcontacts"] : []), "alerts"].includes(name) ? name : "vhome";
     const vpView = tab === "vp" ? location.hash.split("/")[3] || "" : null; // 요약 / wbs / in / req / out
     document.title = `봉사자 · ${TITLE}`;
     // 왼쪽 메뉴: 직원 화면과 같은 틀 (묵주 아래에 입출고를 접고 펴기)
@@ -5657,7 +5657,7 @@
           team ? link("tcal", "캘린더", "cal") : null,
           ...(nav3 && !team ? n3Nav() : stepCats(team ? "team" : "dept").map((cat) => group(cat.icon, cat.name, cat.steps.map(([k, l], i) => stepLink(k, l, i + 1))))),
           group("chat", "소통", team
-            ? [sub("vschedule", "일정", "cal"), nav3 ? null : sub("tissues", "이슈", "note"), sub("vboard", "게시판", "chat"), sub("vnotices", "공지", "bell", state.unreadNotices)]
+            ? [sub("tmoncomm", "수도회 소통", "phone", state.opsCounts?.tmoncomm), state.user.volLeader ? sub("tcutmgr", "실 봉사자 관리", "user", state.opsCounts?.["n3-work"]) : null, sub("vschedule", "일정", "cal"), nav3 ? null : sub("tissues", "이슈", "note"), sub("vboard", "게시판", "chat"), sub("vnotices", "공지", "bell", state.unreadNotices)]
             : [sub("vcontacts", "연락·문의 기록", "phone"), sub("vtraining", "기본 교육", "check"), nav3 ? null : sub("vissues", "이슈", "note"), sub("vboard", "게시판", "chat"), sub("vnotices", "공지", "bell", state.unreadNotices)])
         ].filter(Boolean));
       }
@@ -5756,6 +5756,8 @@
         if (nav3 && !team && n3Where(tab)) { const w = n3Where(tab), kids = n3Frame(tab, await n3Screen(tab, id)); if (seq === volSeq) document.title = `${w.label} · ${TITLE}`; return show(kids); }
         if (st) { document.title = `${st.cat.steps[st.i][1]} · ${TITLE}`; return show(stepFrame(tab, await stepScreen(tab), team)); }
         if (team && tab === "tins5") { document.title = `하루 봉사 기록 · ${TITLE}`; return show([h("h1", { class: "vol__hello", text: "하루 봉사 기록" }), ...[].concat(await stepScreen(tab))]); } // 메뉴에서 뺀 화면: 예전 주소·관리자 알림으로만 열림
+        if (team && tab === "tmoncomm") return show([h("h1", { class: "vol__hello", text: "수도회 소통" }), ...(await opsMonComm())]);
+        if (team && tab === "tcutmgr") { document.title = `실 봉사자 관리 · ${TITLE}`; return show([h("h1", { class: "vol__hello", text: "실 봉사자 관리" }), ...[].concat(await n3Work("manage"))]); }
         if (tab === (team ? "thome" : "vhome")) return show(await opsHome(team));
         if (tab === "vissues") return show(await teamIssues());
         if (tab === "vcontacts" || tab === "tedu4") return show([h("h1", { class: "vol__hello", text: "연락·문의 기록" }), ...(await opsContacts(team))]);
@@ -6468,7 +6470,7 @@
   }
   // 수녀원 전달 현황 아래 '방문 사진': 사진이 있는 수도원마다 펼치면 날짜별 사진 (여기서는 보기만, 올리기·지우기는 '수도회 확인')
   function visitPhotosCard() {
-    const box = h("section", { class: "card vol__card visit-photos-card" }, [h("div", { class: "card__head" }, [h("h2", { class: "card__title", text: "방문 사진" }), h("span", { class: "muted small", text: "수도원별 · 날짜별" })]), h("p", { class: "muted small", text: "불러오는 중…" })]);
+    const box = h("section", { class: "card vol__card visit-photos-card" }, [h("div", { class: "card__head" }, [h("h2", { class: "card__title", text: "다녀온 수도회 사진" }), h("span", { class: "muted small", text: "수도회별 · 날짜별" })]), h("p", { class: "muted small", text: "불러오는 중…" })]);
     api("/ops/visit-photos").then((r) => {
       const list = h("div", { class: "visit-photos-card__list" }, r.monasteries.map((m) => {
         const body = h("div", { class: "small muted", text: "불러오는 중…" });
@@ -6480,9 +6482,9 @@
             photoPanel({ photos: v.photos.map((x) => ({ id: x.id })), url: (id) => `/ops/visit-photos/${id}`, max: p.max, canAdd: false, alt: `${m.name} ${shortDate(v.date)} 방문 사진` })])))), () => { body.textContent = "사진을 불러오지 못했어요."; loaded = false; });
         } }, [h("summary", { text: `${m.name} · ${m.days}회 방문 · ${m.n}장 (최근 ${shortDate(m.last)})` }), body]);
       }));
-      fill(box, box.firstChild, r.monasteries.length ? list : h("p", { class: "muted small", text: "아직 올린 방문 사진이 없어요. 팀 봉사자가 교육·회수 때 올리면 여기에 수도원별로 보여요." }),
+      fill(box, box.firstChild, r.monasteries.length ? list : h("p", { class: "muted small", text: "아직 올린 다녀온 수도회 사진이 없어요. 팀 봉사자가 교육·회수 때 올리면 여기에 수도회별로 보여요." }),
         h("p", { class: "muted small", text: "사진을 누르면 크게 보여요. 사진은 팀 봉사자와 관리자가 '수도회 확인'에서 올려요." }));
-    }, () => fill(box, box.firstChild, h("p", { class: "muted small", text: "방문 사진을 불러오지 못했어요." })));
+    }, () => fill(box, box.firstChild, h("p", { class: "muted small", text: "다녀온 수도회 사진을 불러오지 못했어요." })));
     return box;
   }
   // 대장마다 입출고 기록 (입고·출고 칸에 최근 기록을 보여 주려고)
@@ -6564,25 +6566,26 @@
   const VM_PAGE = 10, VM_PHOTO_MAX = 4;
   // type: "in"|"out". opts: ledgerId(처음 고를 대장) · data(미리 받은 대장) · editId(바로 고칠 기록) · openNew(바로 적기) · cut(묵주 자른실 출고 일정) · switchable(입고·출고 전환) · isCurrent
   // 새 메뉴 재료 출고의 출고처 글자
-  const destText = (m) => m.dest === "monastery" ? `→ ${m.destMonastery || "수도원"}${m.schedule ? ` (${m.schedule.slice(0, 10)} 교육)` : ""}` : m.dest === "cut" ? "→ 내부 실커팅" : m.dest === "team" ? `→ 팀 봉사자 ${m.destName}`.trim() : m.dest === "ext" ? `→ 외부 ${m.destName}`.trim() : "외부 (예전 기록)";
+  const destText = (m) => m.dest === "monastery" ? `→ ${m.destMonastery || "수도원"}${m.schedule ? ` (${m.schedule.slice(0, 10)} 교육)` : ""}` : m.dest === "cut" ? "→ 내부 실커팅" : m.dest === "team" ? `→ 팀 봉사자 ${m.destName}`.trim() : m.dest === "worker" ? `→ 실 봉사자 ${m.destName}`.trim() : m.dest === "ext" ? `→ 외부 ${m.destName}`.trim() : "외부 (예전 기록)";
   const schedColOf = (l) => (/자른실/.test(l.name) ? "threadQty" : /십자가/.test(l.name) ? "crossQty" : null);
   // 출고처 · 수도원과 교육 · 받는 사람 · 택배 칸 (새 메뉴 출고 입력 판). 값은 get() 으로
   function destFields(m, l, dateOf) {
     const box = h("section", { class: "vm-extra vm-extra--open vm-dest" }, [h("h3", { class: "vm-extra__title", text: "출고처 · 택배" }), loading()]);
     let d = null;
     const col = schedColOf(l), thread = !col;
-    const destSel = opsSel([["monastery", "수도원"], ...(thread ? [["cut", "내부 실커팅 (자른실 작업 대기로)"]] : []), ["team", "팀 봉사자"], ["ext", "외부"]], m?.dest || "", m && !m.dest ? "외부 (예전 기록)" : "출고처 고르기");
+    const destSel = opsSel([["monastery", "수도원"], ...(thread ? [["cut", "내부 실커팅 (자른실 작업 대기로)"], ["worker", "실 봉사자 (집에서 자르기)"]] : []), ["team", "팀 봉사자"], ["ext", "외부"]], m?.dest || "", m && !m.dest ? "외부 (예전 기록)" : "출고처 고르기");
     const monSel = h("select", { "aria-label": "받는 수도원" }), schSel = h("select", { "aria-label": "교육" });
     const who = h("input", { maxlength: "80", value: m?.dest === "team" && m?.destUserId ? "" : m?.destName || "" });
     const teamSel = h("select", { "aria-label": "받는 팀 봉사자" }); // 계정 목록 (이름만), 없으면 '직접 적기'
+    const workerSel = h("select", { "aria-label": "받는 실 봉사자" }); // 부서 봉사자 계정 (이름만)
     const carrier = h("input", { maxlength: "40", value: m?.shipment?.carrier || "", placeholder: "예: 우체국" }), tracking = h("input", { maxlength: "60", value: m?.shipment?.trackingNo || "", inputmode: "numeric" });
     const withBox = h("div"), info = h("p", { class: "muted small vm-dest__info" });
     let withId = null;
-    const fMon = field("받는 수도원", monSel), fSch = field("교육", schSel), fWho = field("받는 사람·곳", who), fTeam = field("받는 팀 봉사자", teamSel), fParcel = h("div", { class: "row2" }, [field("택배사 (선택)", carrier), field("송장 번호 (선택)", tracking)]);
+    const fMon = field("받는 수도원", monSel), fSch = field("교육", schSel), fWho = field("받는 사람·곳", who), fTeam = field("받는 팀 봉사자", teamSel), fWorker = field("받는 실 봉사자", workerSel), fParcel = h("div", { class: "row2" }, [field("택배사 (선택)", carrier), field("송장 번호 (선택)", tracking)]);
     const sched = () => (d?.monasteries.find((x) => String(x.id) === monSel.value)?.schedules || []);
     const sync = () => {
       const v = destSel.value;
-      fMon.hidden = fSch.hidden = v !== "monastery"; fTeam.hidden = v !== "team"; fWho.hidden = !(v === "ext" || (v === "team" && teamSel.value === "other")); fParcel.hidden = v === "cut" || !v;
+      fMon.hidden = fSch.hidden = v !== "monastery"; fTeam.hidden = v !== "team"; fWorker.hidden = v !== "worker"; fWho.hidden = !(v === "ext" || (v === "team" && teamSel.value === "other")); fParcel.hidden = v === "cut" || v === "worker" || !v;
       fWho.querySelector(".field__label").textContent = v === "team" ? "이름 (직접 적기)" : "받는 곳 (선택)";
       const list = sched();
       if (v === "monastery") {
@@ -6591,7 +6594,7 @@
         schSel.value = list.some((x) => String(x.id) === keep) ? keep : list.length === 1 ? String(list[0].id) : "";
         const s2 = list.find((x) => String(x.id) === schSel.value);
         info.textContent = s2 && col ? `신청 ${s2.qty == null ? "-" : fmtN(s2.qty)} · 이미 보낸 ${fmtN(s2[col] || 0)}${m?.scheduleId === s2.id ? " (이 기록 포함)" : ""} · 더 보낼 ${s2.qty == null ? "-" : fmtN(Math.max(0, s2.qty - (s2[col] || 0)))}. 저장하면 이 교육의 ${col === "crossQty" ? "십자가" : "실"} 출고에 더해져요.` : "";
-      } else info.textContent = v === "cut" ? "내부에서 자를 실타래예요. '자른실 › 작업 대기'로 잡혀요." : "";
+      } else info.textContent = v === "cut" ? "내부에서 자를 실타래예요. '자른실 › 작업 대기'로 잡혀요." : v === "worker" ? "그 실 봉사자의 '내 작업 › 받은 실타래'에 잡혀요. 자른 실은 봉사자가 '내 작업'에서 전달을 적어요." : "";
       // 같이 보냄: 같은 날 같은 수도원으로 다른 재료를 택배로 보낸 기록
       const date = dateOf();
       const mates = v === "monastery" && d ? d.parcels.filter((x) => x.ledgerId !== l.id && String(x.monasteryId) === monSel.value && x.date === date && x.moveId !== m?.id) : [];
@@ -6599,7 +6602,7 @@
       withBox.replaceChildren(...mates.slice(0, 3).map((x) => { const c = h("input", { type: "checkbox", checked: withId === x.moveId, onchange: (e) => { withId = e.target.checked ? x.moveId : null; fParcel.hidden = !!withId; sync2(); } }); return h("label", { class: "check" }, [c, h("span", { text: `${x.ledger} 택배와 같이 보냈어요 (${[x.carrier, x.trackingNo].filter(Boolean).join(" ") || x.date})` })]); }));
       sync2();
     };
-    const sync2 = () => { fParcel.hidden = !!withId || destSel.value === "cut" || !destSel.value; };
+    const sync2 = () => { fParcel.hidden = !!withId || destSel.value === "cut" || destSel.value === "worker" || !destSel.value; };
     destSel.addEventListener("change", sync); monSel.addEventListener("change", sync); schSel.addEventListener("change", sync); teamSel.addEventListener("change", sync);
     api("/volunteer/dest-options").then((r) => {
       d = r;
@@ -6607,8 +6610,10 @@
       monSel.value = m?.destMonasteryId ? String(m.destMonasteryId) : "";
       teamSel.replaceChildren(h("option", { value: "", text: "팀 봉사자 고르기" }), ...r.team.map((x) => h("option", { value: String(x.id), text: x.name })), h("option", { value: "other", text: "목록에 없음 (직접 적기)" }));
       teamSel.value = m?.destUserId && r.team.some((x) => x.id === m.destUserId) ? String(m.destUserId) : m?.dest === "team" && m?.destName ? "other" : "";
+      workerSel.replaceChildren(h("option", { value: "", text: (r.workers || []).length ? "실 봉사자 고르기" : "부서 봉사자 계정이 없어요" }), ...(r.workers || []).map((x) => h("option", { value: String(x.id), text: x.name })));
+      workerSel.value = m?.dest === "worker" && m?.destUserId ? String(m.destUserId) : "";
       if (m?.scheduleId) { sync(); schSel.value = String(m.scheduleId); }
-      box.replaceChildren(box.firstChild, field("출고처", destSel), fMon, fSch, info, fTeam, fWho, withBox, fParcel);
+      box.replaceChildren(box.firstChild, field("출고처", destSel), fMon, fSch, info, fTeam, fWorker, fWho, withBox, fParcel);
       sync();
     }).catch((e) => box.replaceChildren(box.firstChild, failed(e)));
     return { el: box, sync: () => { if (d) sync(); }, get: () => {
@@ -6618,9 +6623,10 @@
       if (v === "monastery" && !monSel.value) throw new Error("받는 수도원을 골라 주세요.");
       if (v === "monastery" && col && sched().length > 1 && !schSel.value) throw new Error("어느 교육에 보낸 것인지 골라 주세요.");
       if (v === "team" && !(/^\d+$/.test(teamSel.value) || (teamSel.value === "other" && who.value.trim()))) throw new Error("받는 팀 봉사자를 고르거나 이름을 적어 주세요.");
+      if (v === "worker" && !workerSel.value) throw new Error("받는 실 봉사자를 골라 주세요.");
       if (!v) return {};
-      return { dest: v, destMonasteryId: v === "monastery" ? monSel.value : "", scheduleId: v === "monastery" ? schSel.value : "", destUserId: v === "team" && /^\d+$/.test(teamSel.value) ? teamSel.value : "", destName: v === "ext" || (v === "team" && teamSel.value === "other") ? who.value : "",
-        ...(withId ? { withMoveId: withId } : { parcel: v === "cut" ? {} : { carrier: carrier.value, trackingNo: tracking.value } }) };
+      return { dest: v, destMonasteryId: v === "monastery" ? monSel.value : "", scheduleId: v === "monastery" ? schSel.value : "", destUserId: v === "team" && /^\d+$/.test(teamSel.value) ? teamSel.value : v === "worker" ? workerSel.value : "", destName: v === "ext" || (v === "team" && teamSel.value === "other") ? who.value : "",
+        ...(withId ? { withMoveId: withId } : { parcel: v === "cut" || v === "worker" ? {} : { carrier: carrier.value, trackingNo: tracking.value } }) };
     } };
   }
   function volMovesPage(type, ledgers, opts = {}) {
@@ -6868,6 +6874,7 @@
   }
 
   /* ---------- 팀 봉사자(교육·검수): 홈 · 캘린더 · 수도회·교육 · 검수 · 이슈 (공지·게시판은 부서 봉사자와 같이) ---------- */
+  const SHIFT_SLOT = { evening: "평일 저녁", weekend: "주말" }; // 검수 봉사일 구분
   const TEAM_TABS = ["thome", "tcal", "torgs", "trecov", "tinsp", "tissues"];
   const TEAM_STATUS = { plan: "예정", done: "완료", delay: "연기" };
   const ISSUE_STATUS = { new: "접수", doing: "처리 중", done: "완료" };
@@ -7343,7 +7350,7 @@
       const draw = () => fill(box,
         h("div", { class: "actions actions--start" }, h("button", { class: "btn btn--primary btn--sm", type: "button", onclick: () => shiftDialog() }, [icon("plus"), "봉사일 만들기"])),
         shifts.length ? h("ul", { class: "card team-days" }, shifts.map((s) => h("li", { class: "team-day", "data-ref": `shifts:${s.id}` }, [
-          h("div", { class: "team-day__when" }, [h("strong", { text: volDay(s.date) }), s.startTime ? h("span", { class: "muted small", text: ` ${s.startTime}` }) : null]),
+          h("div", { class: "team-day__when" }, [h("strong", { text: volDay(s.date) }), s.startTime ? h("span", { class: "muted small", text: ` ${s.startTime}${s.endTime ? `~${s.endTime}` : ""}` }) : null, s.slot ? h("span", { class: "stock-tag team-day__slot", text: SHIFT_SLOT[s.slot] }) : null]),
           h("div", { class: "team-day__what" }, [h("div", { text: `필요 ${s.need}명 · 신청 ${s.people.length}명${s.people.length >= s.need ? " (다 찼어요)" : ""}` }), s.people.length ? h("small", { class: "muted", text: s.people.join(", ") }) : null, s.note ? h("small", { class: "muted vol-pre", text: s.note }) : null]),
           h("span", { class: "actions" }, [
             isAdmin() && !state.user.volKind ? null : h("button", { class: "btn btn--sm " + (s.mine ? "btn--primary" : "btn--ghost"), type: "button", disabled: s.full && !s.mine, text: s.mine ? "신청함 ✓" : s.full ? "다 찼어요" : "신청", onclick: async () => { shifts = (await act(() => api(`/team/shifts/${s.id}/signup`, { method: "POST", body: { on: !s.mine } }))).shifts; draw(); } }),
@@ -7353,12 +7360,18 @@
         ]))) : h("div", { class: "card empty", text: "앞으로 잡힌 검수 봉사일이 없어요." }));
       const shiftDialog = (s) => {
         const err = errorLine();
+        const slot = h("select", {}, [["", "구분 없음"], ...Object.entries(SHIFT_SLOT)].map(([v, t]) => h("option", { value: v, text: t }))); slot.value = s?.slot || "";
+        const endTime = h("input", { type: "time", value: s?.endTime || "" });
+        // 구분을 안 골랐으면 날짜로 짐작해 둠 (토·일은 주말, 그 밖은 평일 저녁). 사람이 고른 값은 그대로
+        let slotTouched = !!s; slot.addEventListener("change", () => { slotTouched = true; });
+        const guessSlot = () => { if (slotTouched || !date.value) return; const d = new Date(`${date.value}T00:00:00`).getDay(); slot.value = d === 0 || d === 6 ? "weekend" : "evening"; };
         const date = h("input", { type: "date", min: today(), value: s?.date || today() }), time = h("input", { type: "time", value: s?.startTime || "" }), need = h("input", { type: "number", min: "1", inputmode: "numeric", value: s ? String(s.need) : "3" }), note = h("textarea", { rows: "2", maxlength: "300", placeholder: "장소·준비물 등 (선택)" }, s?.note || "");
+        date.addEventListener("change", guessSlot); guessSlot();
         const ok = h("button", { class: "btn btn--primary", type: "submit", text: s ? "저장" : "만들기" });
-        const form = h("form", { class: "stack", novalidate: true }, [h("div", { class: "row2" }, [field("날짜", date), field("시작 시간", time)]), field("필요 인원", need), field("메모", note), err, h("div", { class: "actions" }, [h("button", { class: "btn btn--ghost", type: "button", text: "취소", "data-close": true }), ok])]);
+        const form = h("form", { class: "stack", novalidate: true }, [h("div", { class: "row2" }, [field("날짜", date), field("구분", slot, "조 없이 누구나 신청해요")]), h("div", { class: "row2" }, [field("시작 시간", time), field("끝 시간", endTime)]), field("필요 인원", need), field("메모", note), err, h("div", { class: "actions" }, [h("button", { class: "btn btn--ghost", type: "button", text: "취소", "data-close": true }), ok])]);
         form.addEventListener("submit", (e) => { e.preventDefault(); busy(ok, async () => { try {
           if (date.value && date.value < today() && date.value !== s?.date) return showError(err, "지난 날짜로는 봉사일을 잡을 수 없어요.");
-          shifts = (await api(s ? `/team/shifts/${s.id}` : "/team/shifts", { method: s ? "PATCH" : "POST", body: { date: date.value, startTime: time.value, need: need.value, note: note.value } })).shifts; closeDialog(); draw(); } catch (ex) { showError(err, ex.message); } }); });
+          shifts = (await api(s ? `/team/shifts/${s.id}` : "/team/shifts", { method: s ? "PATCH" : "POST", body: { date: date.value, startTime: time.value, endTime: endTime.value, slot: slot.value, need: need.value, note: note.value } })).shifts; closeDialog(); draw(); } catch (ex) { showError(err, ex.message); } }); });
         openDialog(s ? "검수 봉사일 고치기" : "검수 봉사일 만들기", form);
       };
       draw();
@@ -7768,8 +7781,9 @@
      봉사자 메뉴는 이 분류로 고정 (예전 메뉴·'메뉴 공개' 켜기는 없앰. 예전 주소는 계속 열림) */
   const N3_DEPT = [
     { name: "재료", icon: "db", kids: [
-      { key: "min", name: "입고", kids: [["n3-thread-in", "실타래", "list"], ["n3-cut-in", "자른실", "tag"], ["n3-cross-in", "묵주십자가", "star"]] },
-      { key: "mout", name: "출고", kids: [["ds1", "수녀원 전달 현황", "people"], ["n3-thread-out", "실타래", "list"], ["n3-cut-out", "자른실", "tag"], ["n3-cross-out", "묵주십자가", "star"]] }
+      { key: "min", name: "입고", kids: [["n3-thread-in", "실타래", "list"], ["n3-cut-in", "자른실", "tag"], ["n3-cross-in", "묵주십자가", "star"], ["n3-thread-crit", "실타래 검수 기준", "check"]] },
+      { key: "mout", name: "출고", kids: [["ds1", "수녀원 전달 현황", "people"], ["n3-thread-out", "실타래", "list"], ["n3-cut-out", "자른실", "tag"], ["n3-cross-out", "묵주십자가", "star"]] },
+      { key: "mwork", name: "내 작업", kids: [["n3-work", "내 작업 · 전달", "user"]] }
     ] },
     { name: "완제품", icon: "check", kids: [
       { key: "frosary", name: "묵주", kids: [["df1", "입고", "db"], ["n3-r-ins", "검수", "check"], ["n3-r-pack", "패키징", "folder"], ["n3-r-out", "출고", "arrow"]] },
@@ -7869,6 +7883,129 @@
     const oldBox = h("details", { class: "card n3-old" }, [h("summary", { text: "교육별 자른실 수 (예전 방식 · 수녀원 전달 현황과 같은 값)" }), ...old]);
     if (!ledger) return [n3NoCut(), oldBox];
     return [volMovesPage("out", [ledger], { n3: true }), oldBox];
+  }
+  /* ---- 재료 › 내 작업 (실 봉사자 = 부서 봉사자 계정)
+     내 작업: 받은 실타래(실타래 출고 중 출고처 '실 봉사자' = 나) · 쓴 실타래 · 남은 실타래, 새 작업 전달(작업일·색·쓴 실타래·나온 자른실) → 관리자·리더가 받을 때 수량 확인
+     내 성과: 받은 자른실 누적 · 참여 횟수 · 전체 합계(다른 사람 개인 실적은 안 보임)
+     실 봉사자 관리(관리자·리더): 봉사자별 받은 실타래·전달 자른실·남은 실타래, 받기(수량 확인), 우선 전달 요청 */
+  const HANDIN_TAG = (x) => x.status === "received" ? opsTag(`받음 ${fmtN(x.recvQty)}개${x.recvBy ? ` · ${x.recvBy}` : ""}`, x.recvQty !== x.cutQty ? "is-warn" : "is-ok") : opsTag("받을 때 확인 대기", "is-mine");
+  const cheer = (me) => me.handins >= 20 ? "꾸준한 손길 덕분에 묵주가 이어지고 있어요. 정말 고마워요!" : me.handins >= 5 ? "벌써 여러 번 함께해 주셨어요. 큰 힘이 돼요!" : me.handins ? "첫 전달 고마워요! 한 타래 한 타래가 순례자의 묵주가 돼요." : "실타래를 받아 자른 실을 전달하면 여기에 쌓여요.";
+  async function n3Work(sub) {
+    const box = h("div", { class: "stack" });
+    let d = await api("/volunteer/work"), mg = null;
+    let view = sub === "manage" && d.canManage ? "manage" : d.canWork || !d.canManage ? "mine" : "manage";
+    const handinSheet = (x, after) => {
+      const date = h("input", { type: "date", max: today(), value: x?.date || today() });
+      const color = opsSel(d.options.map((o) => [o.id, o.name]), x?.optionId ?? "", "색 고르기 (모르면 비워 두기)");
+      const raw = h("input", { type: "number", min: "0", inputmode: "numeric", value: x?.rawQty ?? "" }), cut = h("input", { type: "number", min: "0", inputmode: "numeric", value: x?.cutQty ?? "" });
+      const note = h("textarea", { rows: "2", maxlength: "300", placeholder: "예: 320으로 잘랐어요" }, x?.note || "");
+      opsSheet(x ? "전달 고치기" : "새 작업 전달하기", [
+        opsHint("자른 실을 전달할 때 적어요. 관리자·리더 봉사자가 받을 때 수량을 함께 확인해요."),
+        h("div", { class: "row2" }, [field("작업일", date), field("색", color)]),
+        h("div", { class: "row2" }, [field("쓴 실타래 (타래)", raw, "남은 실타래에서 빠져요"), field("나온 자른실 (개)", cut)]),
+        field("메모 (선택)", note)
+      ], {
+        saveText: x ? "저장하기" : "전달하기",
+        save: async () => { const r = await api(x ? `/volunteer/work/handins/${x.id}` : "/volunteer/work/handins", { method: x ? "PATCH" : "POST", body: { date: date.value, optionId: color.value, rawQty: raw.value, cutQty: cut.value, note: note.value } }); toast(x ? "고쳤어요." : "전달을 적었어요. 받을 때 수량을 확인해요."); after(r); },
+        del: x?.canEdit ? async () => { if (!confirm("이 전달 기록을 지울까요?")) return false; after(await api(`/volunteer/work/handins/${x.id}`, { method: "DELETE" })); toast("지웠어요."); } : null
+      });
+    };
+    const handinCard = (x, mgr) => opsCard(x.canEdit && !mgr ? () => handinSheet(x, (r) => { d = r; draw(); }) : null, [
+      opsTop(`${vmDay(x.date)}${mgr ? ` · ${x.who}` : ""}${x.color ? ` · ${x.color}` : ""}`, `${fmtN(x.cutQty)}개`),
+      opsLine([x.rawQty != null ? `실타래 ${fmtN(x.rawQty)}타래 사용` : "", x.status === "received" && x.recvQty !== x.cutQty ? `적은 수 ${fmtN(x.cutQty)} → 받은 수 ${fmtN(x.recvQty)}` : ""].filter(Boolean).join(" · ")),
+      opsTags(HANDIN_TAG(x)),
+      x.note ? h("span", { class: "vm-card__note small", text: x.note }) : null,
+      x.recvNote ? h("span", { class: "vm-card__note small", text: `받을 때 메모: ${x.recvNote}` }) : null]);
+    const mine = () => {
+      const me = d.me;
+      return [
+        ...d.requests.map((r) => h("div", { class: "card work-req", role: "status" }, [h("strong", { text: "우선 전달 요청이 왔어요" }), h("span", { class: "small", text: r.note || "자른 실을 먼저 전달해 주세요." }), h("span", { class: "muted small", text: [r.by, shortDate(r.at.slice(0, 10))].filter(Boolean).join(" · ") })])),
+        h("section", { class: "card vm-sum" }, [h("h2", { class: "vm-sum__name", text: "내 작업 현황" }),
+          h("div", { class: "vm-stats" }, [vmStat("받은 실타래", me.gotThread), vmStat("쓴 실타래", me.usedThread), vmStat("남은 실타래", me.leftThread, me.leftThread < 0)]),
+          h("div", { class: "vm-stats" }, [vmStat("전달한 자른실", me.handedCut), vmStat("확인 대기", me.pendingCut), vmStat("받은 자른실", me.receivedCut)]),
+          opsHint("받은 실타래는 관리자·부서 봉사자가 '재료 › 출고 › 실타래'에서 출고처를 '실 봉사자'로 적은 것이에요. 수가 다르면 관리자·리더 봉사자에게 알려 주세요.")]),
+        d.canWork ? opsAddBtn("새 작업 전달하기", () => handinSheet(null, (r) => { d = r; draw(); })) : opsHint("작업 전달은 실 봉사자(부서 봉사자 계정)가 적어요."),
+        h("section", { class: "card vm-sum work-cheer" }, [h("h2", { class: "vm-sum__name", text: "내 성과" }),
+          h("div", { class: "vm-stats" }, [vmStat("함께한 자른실", me.receivedCut), vmStat("참여 횟수", me.handins)]),
+          h("p", { class: "work-cheer__msg", text: cheer(me) }),
+          h("p", { class: "muted small", text: `실 봉사자 모두 ${fmtN(d.total.people)}명이 자른실 ${fmtN(d.total.cut)}개를 전달했어요 (이번 달 ${fmtN(d.total.monthCut)}개).` })]),
+        h("section", { class: "stack stack--sm" }, [h("h2", { class: "card__title", text: `내 전달 기록 ${d.handins.length}건` }), opsCards(d.handins, (x) => handinCard(x, false), "아직 전달한 기록이 없어요.")])
+      ];
+    };
+    const manage = () => {
+      const reqSheet = (w) => {
+        const who = w ? null : opsSel(mg.all.map((u) => [u.id, u.name]), "", "실 봉사자 고르기");
+        const note = h("textarea", { rows: "2", maxlength: "300", placeholder: "예: 이번 주 금요일까지 자른 실을 먼저 전달해 주세요" });
+        opsSheet(w ? `${w.name} 님께 우선 전달 요청` : "우선 전달 요청", [opsHint("요청을 보내면 그 봉사자에게 알림이 가고, '내 작업' 위에 보여요. 그 봉사자가 전달을 적으면 요청은 끝나요."), who ? field("실 봉사자", who) : null, field("요청 내용 (선택)", note)], {
+          saveText: "요청 보내기",
+          save: async () => { const uid = w ? w.id : who.value; if (!uid) throw new Error("실 봉사자를 골라 주세요."); mg = await api("/volunteer/work/requests", { method: "POST", body: { userId: uid, note: note.value } }); toast("요청을 보냈어요."); draw(); }
+        });
+      };
+      const recvSheet = (x) => {
+        const qty = h("input", { type: "number", min: "0", inputmode: "numeric", value: String(x.cutQty) }), note = h("input", { maxlength: "300", placeholder: "예: 5개는 길이가 짧아 뺐어요" });
+        opsSheet(`${x.who} · 자른실 받기`, [opsHint(`봉사자가 적은 수는 ${fmtN(x.cutQty)}개예요. 함께 세어 본 수를 적으면 그 수만큼 자른실 대장에 입고돼요.`), field("받은 수량 (개)", qty), field("메모 (선택)", note)], {
+          saveText: "받기",
+          save: async () => { mg = await api(`/volunteer/work/handins/${x.id}/receive`, { method: "POST", body: { qty: qty.value, note: note.value } }); toast("받았어요. 자른실 대장에 입고했어요."); draw(); },
+          del: async () => { if (!confirm("이 전달 기록을 지울까요? (봉사자가 잘못 적은 경우)")) return false; mg = await api(`/volunteer/work/handins/${x.id}`, { method: "DELETE" }); toast("지웠어요."); draw(); }
+        });
+      };
+      return [
+        opsHint("실타래를 줄 때는 '재료 › 출고 › 실타래'에서 출고처를 '실 봉사자'로 고르면 그 봉사자의 받은 실타래에 잡혀요."),
+        h("section", { class: "stack stack--sm" }, [h("h2", { class: "card__title", text: `받을 전달 ${mg.pending.length}건` }),
+          opsCards(mg.pending, (x) => opsCard(() => recvSheet(x), [opsTop(`${vmDay(x.date)} · ${x.who}${x.color ? ` · ${x.color}` : ""}`, `${fmtN(x.cutQty)}개`), opsLine(x.rawQty != null ? `실타래 ${fmtN(x.rawQty)}타래 사용` : ""), opsTags(opsTag("눌러서 수량 확인하고 받기", "is-mine")), x.note ? h("span", { class: "vm-card__note small", text: x.note }) : null]), "받을 전달이 없어요.")]),
+        h("section", { class: "stack stack--sm" }, [h("div", { class: "card__head" }, [h("h2", { class: "card__title", text: `실 봉사자 ${mg.workers.length}명` }), h("button", { class: "btn btn--ghost btn--sm", type: "button", onclick: () => reqSheet(null) }, [icon("bell"), "우선 전달 요청"])]),
+          opsCards(mg.workers, (w) => h("div", { class: "vm-card" }, [
+            opsTop(w.name, `남은 실타래 ${fmtN(w.leftThread)}`),
+            opsLine(`받은 실타래 ${fmtN(w.gotThread)} · 전달 자른실 ${fmtN(w.handedCut)} (확인 대기 ${fmtN(w.pendingCut)}) · 참여 ${w.handins}회`),
+            opsLine([w.lastGot ? `마지막으로 받은 날 ${shortDate(w.lastGot)}` : "", w.lastHandin ? `마지막 전달 ${shortDate(w.lastHandin)}` : ""].filter(Boolean).join(" · ")),
+            opsTags(w.request ? opsTag(`우선 전달 요청 중 (${shortDate(w.request.at.slice(0, 10))})`, "is-warn") : null),
+            h("span", { class: "actions actions--start" }, [w.request
+              ? h("button", { class: "btn btn--ghost btn--sm", type: "button", text: "요청 거두기", onclick: async () => { mg = await act(() => api(`/volunteer/work/requests/${w.request.id}`, { method: "DELETE" })); draw(); } })
+              : h("button", { class: "btn btn--ghost btn--sm", type: "button", text: "우선 전달 요청", onclick: () => reqSheet(w) })])
+          ]), "아직 실타래를 받거나 전달한 실 봉사자가 없어요.")]),
+        mg.recent.length ? h("details", { class: "card vm-extra" }, [h("summary", { text: `최근 받은 전달 ${mg.recent.length}건` }), opsCards(mg.recent, (x) => h("div", { class: "vm-card" }, [opsTop(`${vmDay(x.date)} · ${x.who}`, `${fmtN(x.recvQty)}개`), opsLine(x.recvQty !== x.cutQty ? `적은 수 ${fmtN(x.cutQty)}` : ""), opsTags(HANDIN_TAG(x)),
+          h("span", { class: "actions actions--start" }, h("button", { class: "btn btn--ghost btn--sm", type: "button", text: "받기 되돌리기", onclick: async () => { if (!confirm("받기를 되돌릴까요? 자른실 대장의 입고도 함께 지워져요.")) return; mg = await act(() => api(`/volunteer/work/handins/${x.id}/unreceive`, { method: "POST" })); draw(); } }))]), "")]) : null
+      ];
+    };
+    const draw = async () => {
+      if (view === "manage" && !mg) mg = await api("/volunteer/work/manage");
+      fill(box,
+        d.canManage ? opsSeg([["mine", "내 작업"], ["manage", `실 봉사자 관리${mg?.pending.length ? ` ${mg.pending.length}` : ""}`]], view, (k) => { view = k; if (k === "mine") api("/volunteer/work").then((r) => { d = r; draw(); }); else { mg = null; draw(); } }) : null,
+        ...(view === "manage" ? manage() : mine()));
+      state.opsRefresh?.();
+    };
+    await draw();
+    return [box];
+  }
+  // ---- 재료 › 입고 › 실타래 검수 기준: 항목(예: 보풀)마다 불량 사례·정상 사진. 관리자·리더 봉사자가 올리고, 모두 봄
+  async function threadCriteria() {
+    let d = await api("/ops/thread-criteria");
+    const box = h("div", { class: "stack" });
+    const edit = (c) => {
+      const title = h("input", { maxlength: "80", value: c?.title || "", placeholder: "예: 보풀" }), body = h("textarea", { rows: "3", maxlength: "1000", placeholder: "예: 실 표면에 털이 일어나 뭉친 것. 손으로 쓸었을 때 걸리면 불량이에요." }, c?.body || "");
+      const sort = h("input", { type: "number", inputmode: "numeric", value: String(c?.sort ?? (d.items.length + 1)) });
+      opsSheet(c ? "검수 기준 고치기" : "검수 기준 항목 추가", [field("항목 이름", title), field("설명", body), field("순서", sort, "작은 수가 위에 보여요")], {
+        save: async () => { d = await api(c ? `/ops/thread-criteria/${c.id}` : "/ops/thread-criteria", { method: c ? "PATCH" : "POST", body: { title: title.value, body: body.value, sort: sort.value } }); toast("저장했어요."); draw(); },
+        del: c ? async () => { if (!confirm(`'${c.title}' 항목과 사진을 지울까요?`)) return false; d = await api(`/ops/thread-criteria/${c.id}`, { method: "DELETE" }); draw(); } : null
+      });
+    };
+    const panel = (c, kind) => photoPanel({ photos: c[kind].map((id) => ({ id, canDelete: d.canEdit })), url: (id) => `/ops/thread-criteria-photos/${id}`, max: 4, canAdd: d.canEdit, alt: `${c.title} ${kind === "bad" ? "불량 사례" : "정상"} 사진`,
+      empty: kind === "bad" ? "아직 불량 사례 사진이 없어요." : "아직 정상 사진이 없어요.", addText: kind === "bad" ? "불량 사진 올리기" : "정상 사진 올리기",
+      add: async (data) => { d = await api(`/ops/thread-criteria/${c.id}/photos`, { method: "POST", body: { kind, data } }); return d.items.find((x) => x.id === c.id)[kind].map((id) => ({ id, canDelete: d.canEdit })); },
+      del: async (id) => { d = await api(`/ops/thread-criteria-photos/${id}`, { method: "DELETE" }); return (d.items.find((x) => x.id === c.id)?.[kind] || []).map((x) => ({ id: x, canDelete: d.canEdit })); } });
+    const draw = () => fill(box,
+      h("div", { class: "card crit-notice", role: "note" }, [icon("bell"), h("span", { text: "불량으로 보이는 실을 찾으면 사진을 찍어 리더 봉사자에게 보내 주세요. 리더 봉사자가 확인해 여기에 올려요." })]),
+      d.items.length ? h("div", { class: "stack" }, d.items.map((c) => h("section", { class: "card crit-item" }, [
+        h("div", { class: "card__head" }, [h("h2", { class: "card__title", text: c.title }), d.canEdit ? h("button", { class: "link-btn", type: "button", text: "고치기", onclick: () => edit(c) }) : null]),
+        c.body ? h("p", { class: "vol-pre", text: c.body }) : null,
+        h("div", { class: "crit-item__photos" }, [
+          h("div", { class: "crit-item__col is-bad" }, [h("h3", { class: "crit-item__label", text: "불량 사례" }), panel(c, "bad")]),
+          h("div", { class: "crit-item__col is-ok" }, [h("h3", { class: "crit-item__label", text: "정상" }), panel(c, "ok")])])
+      ]))) : h("div", { class: "card empty", text: d.canEdit ? "아직 적은 검수 기준이 없어요. 아래 '항목 추가'로 보풀 같은 불량 유형을 적고 사진을 올려 주세요." : "아직 적은 검수 기준이 없어요. 리더 봉사자가 올리면 여기에 보여요." }),
+      d.canEdit ? opsAddBtn("항목 추가", () => edit(null)) : null,
+      h("p", { class: "muted small", text: "사진을 누르면 크게 보여요." }));
+    draw();
+    return [box];
   }
   // 완제품 › 묵주·손십자가 › 검수: 팀 봉사자와 같은 검수 기록. 탭: 검수 입력 · 불량 처리
   async function n3Inspect(tab, sub) {
@@ -8028,6 +8165,8 @@
       case "n3-cross-out": return volGroupPage(g, "out", { ...st, ledger: "cross" });
       case "n3-cut-in": return n3CutIn();
       case "n3-cut-out": return n3CutOut();
+      case "n3-work": return n3Work(sub);
+      case "n3-thread-crit": return threadCriteria();
       case "n3-r-ins": case "n3-c-ins": return n3Inspect(tab, sub);
       case "df1": return n3FinIn("rosary", sub);
       case "n3-r-pack": return n3FinMoves("rosary", "pack", sub);
@@ -8249,6 +8388,7 @@
         const list = all.filter((m) => v.pick(m) && (!qv || nospace(m.name).includes(nospace(qv)))).sort(v.sort);
         count.textContent = `${list.length}곳`;
         fill(listBox, opsCards(list, (m) => opsCard(() => edit(m), [
+          m.coverAt ? monCover(m, "mon-cover mon-cover--card") : null,
           opsTop(m.name, MON_STATUS[m.status]),
           view === "added" ? opsLine(`추가 ${when(m.addedAt)} · ${m.addedBy}`) : null,
           opsLine(`교육 ${m.visits}회 (완료 ${m.eduDone})${m.nextEdu ? ` · 다음 교육 ${shortDate(m.nextEdu)}` : ""} · 요청 ${fmtN(m.reqQty)} · 회수 ${fmtN(m.recoveredQty)} · 검수 ${fmtN(m.checkedQty)}`),
@@ -8279,13 +8419,29 @@
         }
       });
     };
-    // 방문 사진: 그 수도원의 방문 일정(교육·회수 등)마다. 팀 봉사자·관리자가 올리고, 모두 봄
+    // 수도회 대표 사진 (1장): 카드와 상세 위쪽. 주소에 올린 시각을 붙여 바꾸면 새로 받음
+    const monCover = (m, cls) => { const img = h("img", { class: cls, alt: `${m.name} 대표 사진`, loading: "lazy" }); authPhotoSrc(`/ops/monasteries/${m.id}/cover?v=${encodeURIComponent(m.coverAt)}`).then((u) => { if (u) img.src = u; }); return img; };
+    const coverField = (m) => {
+      const wrap = h("div", { class: "mon-cover-field" }), err = errorLine();
+      const fin = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", hidden: true });
+      const apply = (r) => { d = { ...d, ...r }; m = d.monasteries.find((x) => x.id === m.id) || m; draw(); drawCover(); };
+      fin.addEventListener("change", async () => { const f = fin.files[0]; fin.value = ""; if (!f) return; showError(err, "");
+        try { apply(await api(`/ops/monasteries/${m.id}/cover`, { method: "PUT", body: { data: await blobToBase64(await shrinkImage(f)) } })); toast("대표 사진을 올렸어요."); } catch (ex) { showError(err, ex.message); } });
+      const drawCover = () => fill(wrap,
+        m.coverAt ? h("button", { type: "button", class: "photo-panel__btn", "aria-label": "대표 사진 크게 보기", onclick: () => authPhotoSrc(`/ops/monasteries/${m.id}/cover?v=${encodeURIComponent(m.coverAt)}`).then((u) => { if (u) window.open(u, "_blank", "noopener"); }) }, monCover(m, "mon-cover mon-cover--big")) : h("p", { class: "muted small", text: d.canCover ? "수도회를 알아보기 쉬운 사진(건물·간판 등) 1장을 올려 두면 카드에 보여요." : "아직 대표 사진이 없어요." }),
+        d.canCover ? h("div", { class: "actions actions--start" }, [h("button", { class: "btn btn--ghost btn--sm", type: "button", onclick: () => fin.click() }, [icon("plus"), m.coverAt ? "대표 사진 바꾸기" : "대표 사진 올리기"]),
+          m.coverAt ? h("button", { class: "btn btn--ghost btn--sm", type: "button", text: "지우기", onclick: async () => { if (!confirm("대표 사진을 지울까요?")) return; try { apply(await api(`/ops/monasteries/${m.id}/cover`, { method: "DELETE" })); } catch (ex) { showError(err, ex.message); } } }) : null]) : null,
+        err, fin);
+      drawCover();
+      return wrap;
+    };
+    // 다녀온 수도회 사진: 그 수도원의 방문 일정(교육·회수 등)마다. 팀 봉사자·관리자가 올리고, 모두 봄
     const visitPhotos = (m) => {
       const wrap = h("div", { class: "small muted", text: "불러오는 중…" });
       api(`/ops/monasteries/${m.id}/photos`).then((r) => {
         const withPhotos = r.visits.filter((v) => v.photos.length);
         const rows = (r.canAdd ? r.visits : withPhotos);
-        if (!rows.length) return fill(wrap, h("p", { class: "muted small", text: r.visits.length ? "아직 올린 방문 사진이 없어요. 팀 봉사자가 올리면 여기에 날짜별로 보여요." : "이 수도원에 방문 일정이 없어요. 교육 일정을 적으면 그 날짜에 사진을 올릴 수 있어요." }));
+        if (!rows.length) return fill(wrap, h("p", { class: "muted small", text: r.visits.length ? "아직 올린 다녀온 수도회 사진이 없어요. 팀 봉사자가 올리면 여기에 날짜별로 보여요." : "이 수도원에 방문 일정이 없어요. 교육 일정을 적으면 그 날짜에 사진을 올릴 수 있어요." }));
         const visitRow = (v) => h("div", { class: "visit-photos__day" }, [
           h("div", { class: "visit-photos__head" }, [h("strong", { text: shortDate(v.date) }), h("span", { class: "muted small", text: [v.title && v.title !== m.name ? v.title : "", v.startTime, v.photos.length ? `${v.photos.length}장` : ""].filter(Boolean).join(" · ") })]),
           photoPanel({ photos: v.photos, url: (id) => `/ops/visit-photos/${id}`, max: r.max, canAdd: r.canAdd, alt: `${shortDate(v.date)} 방문 사진`, empty: "아직 사진이 없어요.", addText: "사진 올리기",
@@ -8295,10 +8451,10 @@
         const empty = r.canAdd ? rows.filter((v) => !v.photos.length) : [];
         fill(wrap, h("div", { class: "visit-photos" }, [
           ...withPhotos.map(visitRow),
-          withPhotos.length ? null : h("p", { class: "muted small", text: "아직 올린 방문 사진이 없어요." }),
+          withPhotos.length ? null : h("p", { class: "muted small", text: "아직 올린 사진이 없어요." }),
           empty.length ? h("details", { class: "vm-extra", open: !withPhotos.length }, [h("summary", { text: `사진 올릴 방문 고르기 (${empty.length}회)` }), ...empty.map(visitRow)]) : null,
           r.canAdd ? h("p", { class: "muted small", text: `사진은 고르면 바로 올라가요 (방문마다 ${r.max}장까지). 지우기는 올린 사람과 관리자만 해요.` }) : null]));
-      }, () => { wrap.textContent = "방문 사진을 불러오지 못했어요."; });
+      }, () => { wrap.textContent = "다녀온 수도회 사진을 불러오지 못했어요."; });
       return wrap;
     };
     const edit = (m) => {
@@ -8316,11 +8472,12 @@
       const hist = h("div", { class: "small muted", text: "불러오는 중…" });
       api(`/ops/monasteries/${m.id}/history`).then((r) => fill(hist, r.history.length ? h("ul", { class: "mon-hist" }, r.history.map((x) => h("li", {}, [h("strong", { text: MON_STATUS[x.to] || x.to }), h("span", { class: "muted", text: ` ← ${MON_STATUS[x.from] || x.from}` }), h("div", { class: "muted", text: [when(x.at), x.who, x.reason].filter(Boolean).join(" · ") })]))) : h("p", { class: "muted small", text: "아직 바뀐 기록이 없어요. 앞으로 바뀐 것부터 남아요." })), () => { hist.textContent = "이력을 불러오지 못했어요."; });
       opsSheet(m.name, [
+        h("div", { class: "field" }, [h("span", { class: "field__label", text: "대표 사진" }), coverField(m)]),
         field("수도회 이름", mname, "바꾸면 이어진 방문 일정 제목도 같이 바뀌어요"), field("진행 상태", status), issueField, field("담당 수녀·수사", cname),
         h("div", { class: "field" }, [h("span", { class: "field__label", text: "연락처" }), phoneBox(m.phone) || h("p", { class: "small muted", text: "적은 연락처가 없어요." }), phone ? h("details", { class: "vm-extra" }, [h("summary", { text: "연락처 고치기 (리더 봉사자·관리자)" }), phone]) : null]),
         field("주소", addr), field("메모", note),
         h("div", { class: "field" }, [h("span", { class: "field__label", text: "상태 이력" }), hist]),
-        h("div", { class: "field" }, [h("span", { class: "field__label", text: "방문 사진 (날짜별)" }), visitPhotos(m)])
+        h("div", { class: "field" }, [h("span", { class: "field__label", text: "다녀온 수도회 사진 (날짜별)" }), visitPhotos(m)])
       ], {
         ask: ro ? null : "이대로 고칠까요?",
         save: ro ? null : async () => {
@@ -8393,6 +8550,78 @@
     draw();
     openRef("contacts", (id) => d.logs.find((x) => x.id === id), edit);
     return [opsHint("수도회·업체·봉사자에게 연락한 것을 적어요. 후속 조치와 기한을 적으면 기한이 된 날 아침에 알림이 가요."), box];
+  }
+  // ---- 팀 소통 › 수도회 소통: 내가 맡은 수도회 · 수도회 문의 응대 기록(연락 기록) · 응대 안내
+  const MON_COMM_GUIDE = [
+    "확정된 수량이나 날짜는 약속하지 않아요. (예: '다음 주에 300개 보내 드릴게요' ✕)",
+    "재료는 들어오는 재고에 맞춰 수도회마다 차례로 보내 드려요. 보내기 전에 미리 연락드린다고 안내해요.",
+    "답하기 어려운 질문은 '확인하고 다시 연락드릴게요'라고 하고, 기록의 후속 조치에 적어 두어요."
+  ];
+  async function opsMonComm() {
+    document.title = `수도회 소통 · ${TITLE}`;
+    let d = await api("/ops/mon-comm"), view = "mine";
+    const box = h("div", { class: "vm" });
+    const reload = async () => { d = await api("/ops/mon-comm"); draw(); };
+    const logSheet = (m, x) => {
+      const date = h("input", { type: "date", max: today(), value: x?.date || today() });
+      const how = opsSel(Object.entries(CT_METHOD), x?.method || "phone"), why = opsSel(Object.entries(CT_PURPOSE), x?.purpose || "");
+      const content = h("textarea", { rows: "4", maxlength: "1000", placeholder: "문의: 묵주 재료는 언제 오나요?\n응대: 재고가 들어오는 대로 차례로 보내 드리고, 보내기 전에 연락드린다고 안내함" }, x?.content || "");
+      const follow = h("input", { value: x?.followUp || "", maxlength: "500", placeholder: "예: 재료 보낼 때 미리 전화" }), due = h("input", { type: "date", value: x?.dueDate || "" });
+      const done = h("input", { type: "checkbox", checked: !!x?.done });
+      opsSheet(x ? "문의 기록 고치기" : `${m.name} · 문의 기록 적기`, [
+        h("section", { class: "comm-guide small" }, [h("strong", { text: "응대 안내" }), h("ul", {}, MON_COMM_GUIDE.map((t) => h("li", { text: t })))]),
+        h("div", { class: "row2" }, [field("날짜", date), field("방법", how)]), field("목적", why), field("문의 내용과 응대", content),
+        h("details", { class: "vm-extra", open: !!x?.followUp }, [h("summary", { text: "후속 조치 (선택)" }), h("div", { class: "stack" }, [field("후속 조치", follow), field("기한", due, "기한이 되면 아침에 알림이 가요"), h("label", { class: "check" }, [done, h("span", { text: "후속 조치 완료" })])])])
+      ], {
+        save: async () => {
+          const body = { targetType: "monastery", monasteryId: m.id, targetName: "", date: date.value, method: how.value, purpose: why.value, content: content.value, followUp: follow.value, dueDate: due.value, done: done.checked };
+          await api(x ? `/ops/contacts/${x.id}` : "/ops/contacts", { method: x ? "PATCH" : "POST", body }); toast("저장했어요."); await reload();
+        },
+        del: x ? async () => { if (!confirm("이 기록을 지울까요?")) return false; await api(`/ops/contacts/${x.id}`, { method: "DELETE" }); await reload(); } : null
+      });
+    };
+    const logCard = (x, m) => opsCard(x.canEdit ? () => logSheet(m || d.monasteries.find((y) => y.id === x.monasteryId) || { id: x.monasteryId, name: x.target }, x) : null, [
+      opsTop(`${shortDate(x.date)} · ${x.target}`, CT_METHOD[x.method]),
+      opsTags(x.purpose ? opsTag(CT_PURPOSE[x.purpose]) : null, x.followUp && !x.done ? opsTag(x.overdue ? "기한 지남" : "후속 조치", x.overdue ? "is-bad" : "") : null, x.done ? opsTag("완료") : null, x.mine ? opsTag("내 기록", "is-mine") : null),
+      x.content ? h("span", { class: "vm-card__note small vol-pre", text: x.content }) : null,
+      x.followUp ? opsLine(`후속 조치: ${x.followUp}${x.dueDate ? ` (기한 ${shortDate(x.dueDate)})` : ""}`) : null,
+      opsLine(x.author ? `적은 사람 ${x.author}` : "")
+    ], x.overdue ? "is-warn" : "");
+    const monSheet = (m) => {
+      const logs = d.logs.filter((x) => x.monasteryId === m.id);
+      const picks = d.canAssign ? d.team.map((u) => [u, h("input", { type: "checkbox", checked: m.assignees.some((a) => a.id === u.id) })]) : [];
+      opsSheet(m.name, [
+        m.coverAt ? (() => { const img = h("img", { class: "mon-cover mon-cover--big", alt: `${m.name} 대표 사진` }); authPhotoSrc(`/ops/monasteries/${m.id}/cover?v=${encodeURIComponent(m.coverAt)}`).then((u) => { img.src = u; }).catch(() => img.remove()); return img; })() : null,
+        h("p", { class: "small", text: [MON_STATUS[m.status], m.contactName ? `담당 수녀님 ${m.contactName}` : "", m.phone].filter(Boolean).join(" · ") }),
+        d.canAssign
+          ? field("맡은 봉사자", h("div", { class: "mon-assign" }, picks.length ? picks.map(([u, c]) => h("label", { class: "check" }, [c, h("span", { text: u.name })])) : [h("p", { class: "small muted", text: "팀 봉사자 계정이 없어요." })]), "고른 봉사자의 '내가 맡은 수도회'에 보여요")
+          : h("p", { class: "small", text: `맡은 봉사자: ${m.assignees.map((a) => a.name).join(", ") || "아직 없음"}` }),
+        d.canWrite ? h("button", { class: "btn btn--ghost", type: "button", onclick: () => logSheet(m) }, [icon("plus"), "문의 기록 적기"]) : null,
+        h("h3", { class: "vm-sum__name", text: `문의·연락 기록 ${logs.length}건` }),
+        logs.length ? h("ul", { class: "vm-list" }, logs.slice(0, 20).map((x) => h("li", {}, logCard(x, m)))) : h("p", { class: "small muted", text: "아직 기록이 없어요." })
+      ], d.canAssign ? {
+        saveText: "담당 저장하기",
+        save: async () => { d = await api(`/ops/monasteries/${m.id}/assignees`, { method: "PUT", body: { userIds: picks.filter(([, c]) => c.checked).map(([u]) => u.id) } }); toast("담당을 저장했어요."); draw(); }
+      } : {});
+    };
+    const draw = () => {
+      const mine = d.monasteries.filter((m) => m.mine), follow = d.logs.filter((x) => !x.done && x.followUp);
+      const list = view === "mine" ? mine : d.monasteries;
+      fill(box,
+        h("section", { class: "comm-guide" }, [h("strong", { text: "수도회 응대 안내" }), h("ul", { class: "small" }, MON_COMM_GUIDE.map((t) => h("li", { text: t })))]),
+        h("div", { class: "vm-stats" }, [vmStat("내가 맡은 수도회", mine.length), vmStat("후속 조치 남음", follow.length, follow.some((x) => x.overdue)), vmStat("문의 기록", d.logs.length)]),
+        opsSeg([["mine", `내가 맡은 수도회 ${mine.length}`], ["all", "전체 수도회"], ["logs", "최근 기록"]], view, (k) => { view = k; draw(); }),
+        view === "logs"
+          ? opsCards(d.logs.slice(0, 50), (x) => logCard(x), "아직 수도회 문의 기록이 없어요.")
+          : opsCards(list, (m) => opsCard(() => monSheet(m), [
+            opsTop(m.name, MON_STATUS[m.status] || ""),
+            opsTags(m.mine ? opsTag("내가 맡음", "is-mine") : null, m.openFollow ? opsTag(`후속 조치 ${m.openFollow}`, "is-bad") : null),
+            opsLine(`맡은 봉사자: ${m.assignees.map((a) => a.name).join(", ") || "아직 없음"}`),
+            opsLine(m.logs ? `기록 ${m.logs}건 · 마지막 ${shortDate(m.lastContact)}` : "아직 기록 없음")
+          ]), view === "mine" ? (d.canAssign ? "맡은 수도회가 없어요. '전체 수도회'에서 수도회를 눌러 담당을 정해요." : "아직 맡은 수도회가 없어요. 리더 봉사자가 정해 주면 여기에 보여요.") : "수도회가 없어요."));
+    };
+    draw();
+    return [opsHint("맡은 수도회에서 온 문의와 답한 내용을 적어요. 수도회를 누르면 기록을 보고 새 기록을 적을 수 있어요."), box];
   }
   // ---- F02 택배 (받기·보내기). readOnly 면 조회만 (팀 봉사자 '회수 받기')
   const SHIP_STATUS = { ready: "준비", sent: "발송", arrived: "도착", returned: "반송" };

@@ -138,8 +138,8 @@ const setMenu = (steps) => call("/admin/vol-menu", "PUT", { menu: ["home", "sche
 const sfx = (steps) => (steps === "nav3" ? "3" : steps ? "" : "0"), tag = (steps) => (steps === "nav3" ? "(새 메뉴)" : steps ? "" : "(예전)");
 
 /* ---- 볼 화면: 주소와 눌러 열 것(글자) ---- */
-const TEAM = ["thome", "alerts", "tcal", "tedu1", "tedu2", "tmake1", "tmake2", "tins1", "tins2", "tins3", "tins4", "tins5", "vschedule", "tissues", "vboard", `vboard/${bp}`, "vnotices", "vcontacts"];
-const DEPT3 = ["vhome", "n3-thread-in", "n3-cut-in", "n3-cross-in", "ds1", "n3-thread-out", "n3-cut-out", "n3-cross-out", "df1", "df1/mon", "n3-r-ins", "n3-r-ins/bad", "n3-r-ins/re", "n3-r-pack", "n3-r-pack/mon", "n3-r-pack/ins", "n3-r-out", "n3-r-out/mon", "df2", "n3-c-ins", "n3-c-ins/bad", "n3-c-ins/re", "n3-c-pack", "n3-c-pack/ins", "n3-c-out", "dr1", "ds3", "dr2", "ds2", "vcontacts", "vissues"]; // vissues: 새 메뉴에는 없지만 주소로는 열림
+const TEAM = ["thome", "alerts", "tcal", "tedu1", "tedu2", "tmake1", "tmake2", "tins1", "tins2", "tins3", "tins4", "tins5", "vschedule", "tissues", "vboard", `vboard/${bp}`, "vnotices", "vcontacts", "tmoncomm", "tcutmgr"];
+const DEPT3 = ["vhome", "n3-thread-in", "n3-cut-in", "n3-cross-in", "ds1", "n3-thread-out", "n3-cut-out", "n3-cross-out", "df1", "df1/mon", "n3-r-ins", "n3-r-ins/bad", "n3-r-ins/re", "n3-r-pack", "n3-r-pack/mon", "n3-r-pack/ins", "n3-r-out", "n3-r-out/mon", "df2", "n3-c-ins", "n3-c-ins/bad", "n3-c-ins/re", "n3-c-pack", "n3-c-pack/ins", "n3-c-out", "dr1", "ds3", "dr2", "ds2", "n3-thread-crit", "n3-work", "vcontacts", "vissues"]; // vissues: 새 메뉴에는 없지만 주소로는 열림
 const DEPT = ["vhome", "alerts", "dr1", "dr2", "ds1", "ds2", "ds3", "df1", "df2", "vcontacts", "vtraining", "vissues", "vboard", "vnotices"];
 const OPS = ["dash", "mon", "ship-in", "ship-out", "stock", "cut", "buy", "contacts", "groups", "criteria", "duties"].map((k) => `ops/${k}`);
 const STAFF = ["today", `today/${day(1)}`, `today/${day(2)}`, `today/${day(6)}`, "dashboard", "tasks", "meetings", "memos", "projects", `projects/${pj}`, "stock", `stock/${led.ledger.id}`, "alerts", "notices", "orgchart", "contacts"];
@@ -243,6 +243,46 @@ const note = (key, w, list) => { for (const p of new Set(list)) { const k = `${k
   const dly = await sa("/team/daily", "POST", { date: day(0), qty: 3 }, tok.team);
   const tcnt = (await call("/changes", "GET", null, tok.leader)).counts;
   if (dly !== 201 || "tins5" in tcnt) note("하루 봉사 기록 메뉴에서 빼기", 0, [`적기 ${dly} · 알림 ${JSON.stringify(tcnt)}`]);
+  // [A] 실 봉사자 '내 작업': 실타래 출고(받는 사람 = 실 봉사자) → 받은 실타래 · 전달 → 관리자·리더가 받으며 수량 확인 → 자른실 대장 입고(ref handin) · 우선 전달 요청
+  await vo({ qty: { [opts[2].id]: 9 }, dest: "worker", destUserId: ids.dept });
+  const wa = [await sa(`/volunteer/stock/${cutL}/moves`, "POST", { type: "out", date: day(0), confirmed: true, qty: { [co[0].id]: 1 }, dest: "worker", destUserId: ids.dept }, admin),
+    await sa(`/volunteer/stock/${led.ledger.id}/moves`, "POST", { type: "out", date: day(0), confirmed: true, qty: { [opts[2].id]: 1 }, dest: "worker", destUserId: ids.team }, admin),
+    await sa("/volunteer/work/manage", "GET", null, tok.dept), await sa("/volunteer/work/requests", "POST", { userId: ids.dept, note: "먼저 부탁해요" }, tok.team),
+    await sa("/volunteer/work/requests", "POST", { userId: ids.dept, note: "먼저 부탁해요" }, tok.leader)];
+  const wReq = (await call("/ops/counts", "GET", null, tok.dept)).counts["n3-work"];
+  wa.push(await sa("/volunteer/work/handins", "POST", { date: day(0), optionId: co[2].id, rawQty: 4, cutQty: 800, note: "시험 전달" }, tok.dept), await sa("/volunteer/work/handins", "POST", { date: day(0), cutQty: 5 }, tok.leader));
+  const w1 = await call("/volunteer/work", "GET", null, tok.dept), hid = w1.handins[0]?.id;
+  const wLead = (await call("/ops/counts", "GET", null, tok.leader)).counts["n3-work"];
+  wa.push(await sa(`/volunteer/work/handins/${hid}/receive`, "POST", { qty: 780, note: "세어 보니 780" }, tok.team), await sa(`/volunteer/work/handins/${hid}/receive`, "POST", { qty: 780, note: "세어 보니 780" }, tok.leader),
+    await sa(`/volunteer/work/handins/${hid}`, "DELETE", null, tok.dept));
+  const hin = db.prepare("SELECT count(*) AS n, coalesce(sum(q.qty), 0) AS q FROM stock_moves m JOIN stock_qty q ON q.move_id = m.id WHERE m.ref_type = 'handin' AND m.ref_id = ? AND m.ledger_id = ?").get(hid, cutL);
+  const w2 = await call("/volunteer/work", "GET", null, tok.dept);
+  if (wa.join() !== "400,400,403,403,201,201,403,403,200,400" || w1.me.gotThread !== 9 || w1.me.leftThread !== 5 || w1.requests.length || !wReq || !wLead || hin.q !== 780 || w2.me.receivedCut !== 780 || w2.total.cut !== 780 || w2.total.people !== 1 || !w1.canWork || w1.canManage)
+    note("실 봉사자 내 작업", 0, [`${wa} · 받은 실 ${w1.me.gotThread} 남은 ${w1.me.leftThread} · 요청 ${w1.requests.length} · 숫자 ${wReq}/${wLead} · 입고 ${hin.q} · 받은 ${w2.me.receivedCut} 전체 ${w2.total.cut}/${w2.total.people}`]);
+  // [B] 실타래 검수 기준: 적기·사진은 관리자와 리더 봉사자, 보기는 모두
+  const tc = [await sa("/ops/thread-criteria", "POST", { title: "보풀", body: "보풀이 일어난 실은 빼요" }, tok.dept), await sa("/ops/thread-criteria", "POST", { title: "보풀이 잘 보이는 실", body: "불량 예: 보풀이 많이 일어남" }, tok.leader)];
+  const tci = (await call("/ops/thread-criteria", "GET", null, tok.dept)).items[0];
+  tc.push(await sa(`/ops/thread-criteria/${tci?.id}/photos`, "POST", { kind: "bad", data: PNG }, tok.leader), await sa(`/ops/thread-criteria/${tci?.id}/photos`, "POST", { kind: "bad", data: PNG }, tok.dept));
+  const tcd = await call("/ops/thread-criteria", "GET", null, tok.dept);
+  if (tc.join() !== "403,201,201,403" || tcd.canEdit || tcd.items[0].bad.length !== 1) note("실타래 검수 기준", 0, [`${tc} · 사진 ${tcd.items[0]?.bad.length}`]);
+  // [C] 수도회 대표 사진 1장: 팀 봉사자·관리자가 올림, 부서는 못 올림, 모두 봄
+  const cv = [await sa(`/ops/monasteries/${mid}/cover`, "PUT", { data: PNG }, tok.team), await sa(`/ops/monasteries/${mid}/cover`, "PUT", { data: PNG }, tok.dept), await sa(`/ops/monasteries/${mid}/cover`, "GET", null, tok.dept)];
+  if (cv.join() !== "200,403,200" || !(await call("/ops/monasteries", "GET", null, tok.dept)).monasteries.find((m) => m.id === mid)?.coverAt) note("수도회 대표 사진", 0, [String(cv)]);
+  // [D] 검수 봉사일: 끝 시간 · 구분(평일 저녁·주말), 조 없이 누구나 신청
+  const sv = [await sa("/team/shifts", "POST", { date: day(3), startTime: "19:00", endTime: "21:00", slot: "evening", need: 3 }, tok.leader), await sa("/team/shifts", "POST", { date: day(3), startTime: "19:00", endTime: "18:00", need: 3 }, tok.leader),
+    await sa("/team/shifts", "POST", { date: day(3), startTime: "19:00", slot: "night", need: 3 }, tok.leader)];
+  const shf = (await call("/team/shifts", "GET", null, tok.team)).shifts.find((x) => x.slot === "evening");
+  sv.push(await sa(`/team/shifts/${shf?.id}/signup`, "POST", { on: true }, tok.team));
+  if (sv.join() !== "201,400,400,200" || shf?.endTime !== "21:00") note("검수 봉사일 시간·구분", 0, [`${sv} · 끝 ${shf?.endTime}`]);
+  // [E] 수도회 소통: 담당은 관리자·팀 리더가 정함(팀 봉사자만), 맡은 수도회 · 문의 기록(연락 기록) · 남은 후속 조치 숫자
+  const eLogs = (await call("/ops/mon-comm")).monasteries.find((m) => m.id === mid)?.logs || 0, eFollow = (await call("/ops/counts", "GET", null, tok.team)).counts.tmoncomm;
+  const ea = [await sa(`/ops/monasteries/${mid}/assignees`, "PUT", { userIds: [ids.team] }, tok.team), await sa(`/ops/monasteries/${mid}/assignees`, "PUT", { userIds: [ids.dept] }, tok.leader),
+    await sa(`/ops/monasteries/${mid}/assignees`, "PUT", { userIds: [ids.team, ids.leader] }, tok.leader), await sa("/ops/mon-comm", "GET", null, tok.dept),
+    await sa("/ops/contacts", "POST", { targetType: "monastery", monasteryId: mid, date: day(0), method: "phone", purpose: "thread", content: "문의: 재료는 언제 오나요?\n응대: 재고가 들어오는 대로 차례로 보내 드림", followUp: "보낼 때 미리 연락" }, tok.team)];
+  const ec = await call("/ops/mon-comm", "GET", null, tok.team), em = ec.monasteries.find((m) => m.id === mid);
+  const eCnt = (await call("/ops/counts", "GET", null, tok.team)).counts.tmoncomm;
+  if (ea.join() !== "403,400,200,403,201" || !em?.mine || em.assignees.length !== 2 || em.logs !== eLogs + 1 || ec.canAssign || !(await call("/ops/mon-comm", "GET", null, tok.leader)).canAssign || eFollow !== 0 || eCnt < 1)
+    note("수도회 소통", 0, [`${ea} · 내 것 ${em?.mine} 담당 ${em?.assignees.length} 기록 ${em?.logs} · 숫자 ${eCnt}`]);
   // 택배 영수증 사진: 부서 봉사자·관리자 (팀 봉사자는 못 올림), 4장까지
   const shipId = (await call("/ops/shipments", "GET", null, tok.dept)).shipments[0].id;
   const rp = [await sa(`/ops/shipments/${shipId}/photos`, "POST", { data: PNG }, tok.dept), await sa(`/ops/shipments/${shipId}/photos`, "POST", { data: PNG }, tok.team)];

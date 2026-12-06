@@ -406,7 +406,7 @@ const q = {
   teamShifts: db.prepare("SELECT * FROM team_shifts WHERE date >= ? ORDER BY date, start_time, id"),
   teamShift: db.prepare("SELECT * FROM team_shifts WHERE id = ?"),
   teamShiftUsers: db.prepare("SELECT x.shift_id, u.id, u.name FROM team_shift_users x JOIN users u ON u.id = x.user_id ORDER BY u.name"),
-  addTeamShift: db.prepare("INSERT INTO team_shifts (date, start_time, need, note, created_by) VALUES (?, ?, ?, ?, ?)"),
+  addTeamShift: db.prepare("INSERT INTO team_shifts (date, start_time, need, note, end_time, slot, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)"),
   delTeamShift: db.prepare("DELETE FROM team_shifts WHERE id = ?"),
   teamShiftJoin: db.prepare("INSERT OR IGNORE INTO team_shift_users (shift_id, user_id) VALUES (?, ?)"),
   teamShiftLeave: db.prepare("DELETE FROM team_shift_users WHERE shift_id = ? AND user_id = ?"),
@@ -1741,13 +1741,17 @@ async function teamRoute(req, res, user, path, method) {
     return ok(405, { error: "Method not allowed" });
   }
   // 검수 봉사일(필요 인원)과 신청
-  const shiftList = () => { const su = q.teamShiftUsers.all(); return q.teamShifts.all(today()).map((s) => { const us = su.filter((x) => x.shift_id === s.id); return { id: s.id, date: s.date, startTime: s.start_time, need: s.need, note: s.note, people: us.map((x) => x.name), mine: us.some((x) => x.id === user.id), full: us.length >= s.need, canEdit: leader || s.created_by === user.id, canDelete: leader || s.created_by === user.id }; }); };
+  const shiftList = () => { const su = q.teamShiftUsers.all(); return q.teamShifts.all(today()).map((s) => { const us = su.filter((x) => x.shift_id === s.id); return { id: s.id, date: s.date, startTime: s.start_time, endTime: s.end_time || "", slot: s.slot || "", need: s.need, note: s.note, people: us.map((x) => x.name), mine: us.some((x) => x.id === user.id), full: us.length >= s.need, canEdit: leader || s.created_by === user.id, canDelete: leader || s.created_by === user.id }; }); };
   const shiftIn = (b, old) => {
     if (!isDate(b.date)) throw bad("날짜를 확인해 주세요.");
     if (b.date < today() && b.date !== old?.date) throw bad("지난 날짜로는 봉사일을 잡을 수 없어요.");
     const need = teamQty(b.need, "필요 인원");
     if (!need || need > 200) throw bad("필요 인원은 1~200명으로 적어 주세요.");
-    return [b.date, optTime(b.startTime), need, text(b.note, 300, "메모") || ""];
+    const start = optTime(b.startTime), end = optTime(b.endTime);
+    if (end && !start) throw bad("끝 시간을 적으면 시작 시간도 적어 주세요.");
+    if (end && end <= start) throw bad("끝 시간은 시작 시간보다 늦어야 해요.");
+    const slot = b.slot == null || b.slot === "" ? "" : String(b.slot); if (slot && !SHIFT_SLOTS.includes(slot)) throw bad("구분을 골라 주세요.");
+    return [b.date, start, need, text(b.note, 300, "메모") || "", end, slot];
   };
   if (path === "/api/team/shifts" && method === "GET") return ok(200, { shifts: shiftList() });
   if (path === "/api/team/shifts" && method === "POST") {
@@ -1763,7 +1767,7 @@ async function teamRoute(req, res, user, path, method) {
       if (b.on && us.length >= s.need && !us.some((x) => x.id === user.id)) throw bad("필요 인원이 다 찼어요.");
       if (b.on) q.teamShiftJoin.run(s.id, user.id); else q.teamShiftLeave.run(s.id, user.id); return ok(200, { shifts: shiftList() }); }
     if (!sm[2] && ["PATCH", "DELETE"].includes(method) && !leader && s.created_by !== user.id) return ok(403, { error: "만든 사람과 리더 봉사자·관리자만 고치거나 지울 수 있어요." });
-    if (!sm[2] && method === "PATCH") { db.prepare("UPDATE team_shifts SET date = ?, start_time = ?, need = ?, note = ? WHERE id = ?").run(...shiftIn(await readJson(req), s), s.id); return ok(200, { shifts: shiftList() }); }
+    if (!sm[2] && method === "PATCH") { db.prepare("UPDATE team_shifts SET date = ?, start_time = ?, need = ?, note = ?, end_time = ?, slot = ? WHERE id = ?").run(...shiftIn(await readJson(req), s), s.id); return ok(200, { shifts: shiftList() }); }
     if (!sm[2] && method === "DELETE") { q.delTeamShift.run(s.id); return ok(200, { shifts: shiftList() }); }
     return ok(405, { error: "Method not allowed" });
   }
@@ -2208,6 +2212,65 @@ async function volunteerRoute(req, res, user, path, method, url) {
     if (method === "DELETE") { inTx(() => { delRefMoves("cutting", x.id, user); db.prepare("DELETE FROM cutting_jobs WHERE id = ?").run(x.id); }); return sendT(res, 200, cutOut(user)); }
     return sendT(res, 405, { error: "Method not allowed" });
   }
+  // ---- 실 봉사자 '내 작업' (부서 봉사자) · 관리(관리자 + 리더 봉사자)
+  if (path === "/api/volunteer/work" && method === "GET") return sendT(res, 200, workOut(user));
+  if (path === "/api/volunteer/work/handins" && method === "POST") {
+    if (!workOut(user).canWork) return sendT(res, 403, { error: "작업 전달은 실 봉사자(부서 봉사자 계정)가 적어요." });
+    const v = handinIn(await readJson(req));
+    inTx(() => {
+      db.prepare("INSERT INTO cut_handins (user_id, date, option_id, raw_qty, cut_qty, note) VALUES (?, ?, ?, ?, ?, ?)").run(user.id, v.date, v.oid, v.raw, v.cutQty, v.note);
+      db.prepare("UPDATE cut_requests SET done_at = datetime('now') WHERE user_id = ? AND done_at IS NULL").run(user.id); // 우선 전달 요청은 전달하면 끝
+    });
+    const mgr = db.prepare("SELECT id FROM users WHERE role = 'admin' OR vol_leader = 1").all().map((u) => u.id).filter((id) => id !== user.id);
+    notify(mgr, "실 봉사자 작업 전달", `${user.name} · 자른실 ${v.cutQty}개를 전달했어요. 받을 때 수량을 확인해 주세요.`, "/#/n3-work/manage");
+    return sendT(res, 201, workOut(user));
+  }
+  const hm = path.match(/^\/api\/volunteer\/work\/handins\/(\d+)(\/receive|\/unreceive)?$/);
+  if (hm) {
+    const x = db.prepare("SELECT * FROM cut_handins WHERE id = ?").get(Number(hm[1]));
+    if (!x) throw notFound("작업 전달");
+    const mgr = cutManager(user);
+    if (hm[2] === "/receive" && method === "POST") {
+      if (!mgr) return sendT(res, 403, { error: "받기는 관리자와 리더 봉사자가 해요." });
+      if (x.status !== "sent") throw bad("이미 받은 전달이에요.");
+      const b = await readJson(req), qty = b.qty === "" || b.qty == null ? x.cut_qty : teamQty(b.qty, "받은 수량");
+      receiveHandin(x, qty, text(b.note, 300, "메모") || "", user);
+      return sendT(res, 200, workManageOut(user));
+    }
+    if (hm[2] === "/unreceive" && method === "POST") {
+      if (!mgr) return sendT(res, 403, { error: "받기 되돌리기는 관리자와 리더 봉사자가 해요." });
+      if (x.status !== "received") throw bad("아직 받지 않은 전달이에요.");
+      inTx(() => { delRefMoves("handin", x.id, user); db.prepare("UPDATE cut_handins SET status = 'sent', recv_qty = NULL, recv_note = '', recv_by = NULL, recv_at = NULL, updated_at = datetime('now') WHERE id = ?").run(x.id); });
+      return sendT(res, 200, workManageOut(user));
+    }
+    if (hm[2]) return sendT(res, 405, { error: "Method not allowed" });
+    if (x.status !== "sent") return sendT(res, 400, { error: "받은 전달은 고치거나 지울 수 없어요. 관리자·리더가 받기를 되돌리면 고칠 수 있어요." });
+    if (x.user_id !== user.id && !mgr) return sendT(res, 403, { error: "적은 사람과 관리자·리더만 고치거나 지울 수 있어요." });
+    if (method === "PATCH") { const v = handinIn(await readJson(req)); db.prepare("UPDATE cut_handins SET date = ?, option_id = ?, raw_qty = ?, cut_qty = ?, note = ?, updated_at = datetime('now') WHERE id = ?").run(v.date, v.oid, v.raw, v.cutQty, v.note, x.id); return sendT(res, 200, x.user_id === user.id ? workOut(user) : workManageOut(user)); }
+    if (method === "DELETE") { db.prepare("DELETE FROM cut_handins WHERE id = ?").run(x.id); return sendT(res, 200, x.user_id === user.id ? workOut(user) : workManageOut(user)); }
+    return sendT(res, 405, { error: "Method not allowed" });
+  }
+  if (path === "/api/volunteer/work/manage" && method === "GET") {
+    if (!cutManager(user)) return sendT(res, 403, { error: "실 봉사자 관리는 관리자와 리더 봉사자가 봐요." });
+    return sendT(res, 200, workManageOut(user));
+  }
+  if (path === "/api/volunteer/work/requests" && method === "POST") {
+    if (!cutManager(user)) return sendT(res, 403, { error: "우선 전달 요청은 관리자와 리더 봉사자가 보내요." });
+    const b = await readJson(req), uid = optId(b.userId), u = uid && q.userById.get(uid);
+    if (!u || !volKindsOf(u).includes("dept")) throw bad("실 봉사자를 골라 주세요.");
+    const note = text(b.note, 300, "요청 내용") || "";
+    db.prepare("INSERT INTO cut_requests (user_id, note, created_by) VALUES (?, ?, ?)").run(u.id, note, user.id);
+    notify([u.id], "우선 전달 요청", note || "자른 실을 먼저 전달해 주세요. '재료 › 내 작업'에서 전달을 적어 주세요.", "/#/n3-work");
+    return sendT(res, 201, workManageOut(user));
+  }
+  const rqm = path.match(/^\/api\/volunteer\/work\/requests\/(\d+)$/);
+  if (rqm && method === "DELETE") {
+    const r = db.prepare("SELECT * FROM cut_requests WHERE id = ?").get(Number(rqm[1]));
+    if (!r) throw notFound("요청");
+    if (!cutManager(user)) return sendT(res, 403, { error: "요청 거두기는 관리자와 리더 봉사자가 해요." });
+    db.prepare("UPDATE cut_requests SET done_at = datetime('now') WHERE id = ?").run(r.id);
+    return sendT(res, 200, workManageOut(user));
+  }
   // 새 메뉴 재료 출고: 받는 수도원과 그 교육(요청 수량 · 이미 보낸 실·십자가)
   if (path === "/api/volunteer/dest-options" && method === "GET") {
     const mons = db.prepare("SELECT id, name FROM monasteries ORDER BY name").all();
@@ -2216,7 +2279,8 @@ async function volunteerRoute(req, res, user, path, method, url) {
       .map((x) => ({ moveId: x.id, ledgerId: x.ledger_id, ledger: x.ledger, date: x.date, monasteryId: x.mid, carrier: x.carrier, trackingNo: x.tracking_no }));
     // 팀 봉사자 출고처: 팀 봉사자 계정 이름만 (연락처 없음)
     const team = db.prepare("SELECT id, name FROM users WHERE volunteer = 1 AND vol_kind IN ('team', 'both') ORDER BY name").all();
-    return sendT(res, 200, { parcels, team, monasteries: mons.map((m) => ({ id: m.id, name: m.name, schedules: monSchedules(m.id).map((x) => ({ id: x.id, date: x.date, title: x.title, qty: x.qty, threadQty: x.thread_qty, crossQty: x.cross_qty })) })) });
+    const workers = cutWorkers().map((u) => ({ id: u.id, name: u.name })); // 실 봉사자: 부서 봉사자 계정 이름만
+    return sendT(res, 200, { parcels, team, workers, monasteries: mons.map((m) => ({ id: m.id, name: m.name, schedules: monSchedules(m.id).map((x) => ({ id: x.id, date: x.date, title: x.title, qty: x.qty, threadQty: x.thread_qty, crossQty: x.cross_qty })) })) });
   }
   const vstm = path.match(/^\/api\/volunteer\/stock\/(\d+)(\/moves)?$/);
   if (vstm) {
@@ -2387,10 +2451,11 @@ function monasteriesOut(r) {
       (SELECT u.name FROM users u WHERE u.id = m.created_by) AS added_by,
       (SELECT coalesce(sum(s.qty), 0) FROM vol_schedules s WHERE s.monastery_id = m.id AND s.sum_note = '') AS req_qty,
       (SELECT coalesce(sum(x.qty), 0) FROM team_recovery x JOIN vol_schedules s ON s.id = x.schedule_id WHERE s.monastery_id = m.id) AS recovered_qty,
-      (SELECT coalesce(sum(i.checked_qty), 0) FROM inspections i JOIN vol_schedules s ON s.id = i.schedule_id WHERE s.monastery_id = m.id) AS checked_qty
+      (SELECT coalesce(sum(i.checked_qty), 0) FROM inspections i JOIN vol_schedules s ON s.id = i.schedule_id WHERE s.monastery_id = m.id) AS checked_qty,
+      (SELECT c.created_at FROM monastery_covers c WHERE c.monastery_id = m.id) AS cover_at
     FROM monasteries m ORDER BY m.name`).all(today(), today());
   return rows.map((m) => ({ id: m.id, name: m.name, shortName: m.short_name, contactName: m.contact_name, phone: r.team ? m.phone : "", address: m.address, status: m.status, issueNote: m.issue_note, note: m.note,
-    visits: m.visits, deletable: !m.visits && !m.other_links, eduDone: m.edu_done_n, reqQty: m.req_qty, recoveredQty: m.recovered_qty, checkedQty: m.checked_qty, nextEdu: m.next_edu || "", lastEdu: m.last_edu || "", addedBy: m.created_by ? m.added_by || "(지운 계정)" : "", addedAt: m.created_by ? m.created_at : "", updatedAt: m.updated_at }));
+    visits: m.visits, deletable: !m.visits && !m.other_links, eduDone: m.edu_done_n, reqQty: m.req_qty, recoveredQty: m.recovered_qty, checkedQty: m.checked_qty, nextEdu: m.next_edu || "", lastEdu: m.last_edu || "", addedBy: m.created_by ? m.added_by || "(지운 계정)" : "", addedAt: m.created_by ? m.created_at : "", updatedAt: m.updated_at, coverAt: m.cover_at || "" }));
 }
 const nameOfUser = (id) => (id ? db.prepare("SELECT name FROM users WHERE id = ?").get(id)?.name || "" : "");
 function shipmentsOut(user) {
@@ -2570,8 +2635,15 @@ function opsCounts(user) {
     c.tins2 = one("SELECT count(*) AS n FROM inspection_group_assigns a WHERE a.status <> 'done' AND a.group_id IN (SELECT group_id FROM inspection_group_members WHERE user_id = ? UNION SELECT id FROM inspection_groups WHERE leader_id = ?)", user.id, user.id);
   }
   if (r.dept) {
+    // 내 작업: 나에게 온 우선 전달 요청 + (관리자·리더) 받을 전달
+    c["n3-work"] = one("SELECT count(*) AS n FROM cut_requests WHERE user_id = ? AND done_at IS NULL", user.id) + (cutManager(user) ? one("SELECT count(*) AS n FROM cut_handins WHERE status = 'sent'") : 0);
     c.dr1 = one("SELECT count(*) AS n FROM shipments WHERE direction = 'in' AND status = 'sent'");
     c.ds3 = one("SELECT count(*) AS n FROM shipments WHERE direction = 'out' AND status = 'ready'");
+  }
+  if (r.team) {
+    // 수도회 소통: 내가 맡은 수도회에 남은 후속 조치 · 팀 리더의 '실 봉사자 관리': 받을 전달
+    c.tmoncomm = one("SELECT count(*) AS n FROM contact_logs c JOIN monastery_assignees a ON a.monastery_id = c.monastery_id AND a.user_id = ? WHERE c.target_type = 'monastery' AND c.done = 0 AND c.follow_up <> ''", user.id);
+    if (c["n3-work"] == null && cutManager(user)) c["n3-work"] = one("SELECT count(*) AS n FROM cut_handins WHERE status = 'sent'");
   }
   c.followups = one("SELECT count(*) AS n FROM contact_logs WHERE done = 0 AND follow_up <> '' AND due_date IS NOT NULL AND due_date <= ? AND created_by = ?", t, user.id);
   return c;
@@ -2585,7 +2657,7 @@ async function opsRoute(req, res, user, path, method) {
   if (path === "/api/ops/menu" && method === "GET") return ok(200, { menu: volMenu() }); // 팀 봉사자도 메뉴 공개 설정(단계형 메뉴)을 읽음
   // F01 수도회: 추가·지우기와 연락처(전화)는 리더 봉사자·관리자만
   const boss = r.admin || (r.role === "team" && !!user.vol_leader);
-  const monOut = () => ({ monasteries: monasteriesOut(r), canEdit: r.can("monasteries", "e"), canPhone: boss, canAdd: boss && r.can("monasteries", "e") });
+  const monOut = () => ({ monasteries: monasteriesOut(r), canEdit: r.can("monasteries", "e"), canPhone: boss, canAdd: boss && r.can("monasteries", "e"), canCover: visitPhotoRole(user) });
   if (path === "/api/ops/monasteries" && method === "GET") { if (!r.can("monasteries", "v")) return deny("볼 수 없는 메뉴예요."); return ok(200, { ...monOut() }); }
   if (path === "/api/ops/monasteries" && method === "POST") {
     if (!boss || !r.can("monasteries", "e")) return deny("수도회 추가는 리더 봉사자와 관리자만 해요.");
@@ -2711,6 +2783,102 @@ async function opsRoute(req, res, user, path, method) {
   if (path === "/api/ops/visit-photos" && method === "GET") {
     return ok(200, { monasteries: db.prepare("SELECT m.id, m.name, count(p.id) AS n, count(DISTINCT s.id) AS days, max(s.date) AS last FROM visit_photos p JOIN vol_schedules s ON s.id = p.schedule_id JOIN monasteries m ON m.id = s.monastery_id GROUP BY m.id ORDER BY last DESC, m.name").all() });
   }
+  // 실타래 검수 기준 (항목 + 정상·불량 사진 4장씩): 보기는 모두, 적기·사진은 관리자와 리더 봉사자
+  const tcBoss = r.admin || !!user.vol_leader;
+  const tcOut = () => {
+    const photos = db.prepare("SELECT id, criteria_id, kind FROM thread_criteria_photos ORDER BY id").all();
+    return { canEdit: tcBoss, items: db.prepare("SELECT c.*, u.name AS who FROM thread_criteria c LEFT JOIN users u ON u.id = c.created_by ORDER BY c.sort, c.id").all()
+      .map((c) => ({ id: c.id, title: c.title, body: c.body, sort: c.sort, who: c.who || "", updatedAt: c.updated_at, ok: photos.filter((p) => p.criteria_id === c.id && p.kind === "ok").map((p) => p.id), bad: photos.filter((p) => p.criteria_id === c.id && p.kind === "bad").map((p) => p.id) })) };
+  };
+  const tcIn = (b) => { const title = text(b.title, 80, "항목 이름"); if (!title) throw bad("항목 이름을 적어 주세요."); return [title, text(b.body, 1000, "설명") || "", Number.isInteger(Number(b.sort)) ? Number(b.sort) : 0]; };
+  if (path === "/api/ops/thread-criteria" && method === "GET") return ok(200, tcOut());
+  if (path === "/api/ops/thread-criteria" && method === "POST") {
+    if (!tcBoss) return deny("실타래 검수 기준은 관리자와 리더 봉사자가 적어요.");
+    db.prepare("INSERT INTO thread_criteria (title, body, sort, created_by) VALUES (?, ?, ?, ?)").run(...tcIn(await readJson(req)), user.id);
+    return ok(201, tcOut());
+  }
+  const tcm = path.match(/^\/api\/ops\/thread-criteria\/(\d+)(\/photos)?$/);
+  if (tcm) {
+    const c = db.prepare("SELECT * FROM thread_criteria WHERE id = ?").get(Number(tcm[1]));
+    if (!c) throw notFound("검수 기준 항목");
+    if (!tcBoss) return deny("실타래 검수 기준은 관리자와 리더 봉사자가 고쳐요.");
+    if (tcm[2] && method === "POST") {
+      const b = await readJson(req), kind = b.kind === "bad" ? "bad" : b.kind === "ok" ? "ok" : null;
+      if (!kind) throw bad("정상 사진인지 불량 사진인지 골라 주세요.");
+      const { buf, mime } = photoIn(b);
+      if (db.prepare("SELECT count(*) AS n FROM thread_criteria_photos WHERE criteria_id = ? AND kind = ?").get(c.id, kind).n >= 4) throw bad("사진은 칸마다 4장까지 올릴 수 있어요.");
+      db.prepare("INSERT INTO thread_criteria_photos (criteria_id, kind, mime, data, created_by) VALUES (?, ?, ?, ?, ?)").run(c.id, kind, mime, buf, user.id);
+      return ok(201, tcOut());
+    }
+    if (!tcm[2] && method === "PATCH") { db.prepare("UPDATE thread_criteria SET title = ?, body = ?, sort = ?, updated_at = datetime('now') WHERE id = ?").run(...tcIn(await readJson(req)), c.id); return ok(200, tcOut()); }
+    if (!tcm[2] && method === "DELETE") { db.prepare("DELETE FROM thread_criteria WHERE id = ?").run(c.id); return ok(200, tcOut()); }
+    return ok(405, { error: "Method not allowed" });
+  }
+  const tcpm = path.match(/^\/api\/ops\/thread-criteria-photos\/(\d+)$/);
+  if (tcpm) {
+    const ph = db.prepare("SELECT * FROM thread_criteria_photos WHERE id = ?").get(Number(tcpm[1]));
+    if (!ph) throw notFound("사진");
+    if (method === "GET") { sendPhoto(res, ph); return true; }
+    if (method === "DELETE") { if (!tcBoss) return deny("사진은 관리자와 리더 봉사자가 지워요."); db.prepare("DELETE FROM thread_criteria_photos WHERE id = ?").run(ph.id); return ok(200, tcOut()); }
+    return ok(405, { error: "Method not allowed" });
+  }
+  // 수도회 대표 사진 1장: 보기는 모두, 올리기(바꾸기)는 팀 봉사자·관리자, 지우기는 올린 사람과 관리자
+  const mcm = path.match(/^\/api\/ops\/monasteries\/(\d+)\/cover$/);
+  if (mcm) {
+    const mid = Number(mcm[1]);
+    if (!db.prepare("SELECT 1 FROM monasteries WHERE id = ?").get(mid)) throw notFound("수도회");
+    const cur = db.prepare("SELECT * FROM monastery_covers WHERE monastery_id = ?").get(mid);
+    if (method === "GET") { if (!cur) throw notFound("대표 사진"); sendPhoto(res, cur); return true; }
+    if (method === "PUT") {
+      if (!visitPhotoRole(user)) return deny("수도회 대표 사진은 팀 봉사자와 관리자가 올려요.");
+      const { buf, mime } = photoIn(await readJson(req));
+      db.prepare("INSERT INTO monastery_covers (monastery_id, mime, data, created_by) VALUES (?, ?, ?, ?) ON CONFLICT(monastery_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, created_by = excluded.created_by, created_at = datetime('now')").run(mid, mime, buf, user.id);
+      return ok(200, monOut());
+    }
+    if (method === "DELETE") {
+      if (!cur) throw notFound("대표 사진");
+      if (!r.admin && cur.created_by !== user.id) return deny("대표 사진은 올린 사람과 관리자만 지울 수 있어요.");
+      db.prepare("DELETE FROM monastery_covers WHERE monastery_id = ?").run(mid);
+      return ok(200, monOut());
+    }
+    return ok(405, { error: "Method not allowed" });
+  }
+  // 수도회 소통(팀): 맡은 수도회 + 수도회 연락·문의 기록(contact_logs) + 응대 안내. 담당 정하기는 관리자·팀 리더 봉사자
+  const commBoss = r.admin || (r.role === "team" && !!user.vol_leader);
+  const commOut = () => {
+    const as = db.prepare("SELECT a.monastery_id, a.user_id, u.name FROM monastery_assignees a JOIN users u ON u.id = a.user_id ORDER BY u.name").all();
+    const logs = contactLogsOut(user.id, user).filter((c) => c.targetType === "monastery");
+    return {
+      monasteries: monasteriesOut(r).map((m) => {
+        const who = as.filter((a) => a.monastery_id === m.id), mine = logs.filter((c) => c.monasteryId === m.id);
+        return { id: m.id, name: m.name, status: m.status, contactName: m.contactName, phone: m.phone, coverAt: m.coverAt, assignees: who.map((a) => ({ id: a.user_id, name: a.name })), mine: who.some((a) => a.user_id === user.id),
+          logs: mine.length, lastContact: mine.reduce((d, c) => (c.date > d ? c.date : d), ""), openFollow: mine.filter((c) => !c.done && c.followUp).length };
+      }),
+      logs, canAssign: commBoss, canWrite: r.can("contacts", "e"),
+      team: commBoss ? allUsers().filter((u) => u.volunteer && (u.vol_kind === "team" || u.vol_kind === "both")).map((u) => ({ id: u.id, name: u.name })).sort((a, b) => a.name.localeCompare(b.name, "ko")) : []
+    };
+  };
+  if (path === "/api/ops/mon-comm" && method === "GET") return !r.team || !r.can("contacts", "v") ? deny("팀 봉사자와 관리자가 보는 화면이에요.") : ok(200, commOut());
+  const mam = path.match(/^\/api\/ops\/monasteries\/(\d+)\/assignees$/);
+  if (mam && method === "PUT") {
+    if (!commBoss) return deny("담당은 관리자와 팀 리더 봉사자가 정해요.");
+    const mid = Number(mam[1]), mon = db.prepare("SELECT * FROM monasteries WHERE id = ?").get(mid);
+    if (!mon) throw notFound("수도회");
+    const b = await readJson(req);
+    if (!Array.isArray(b.userIds) || b.userIds.length > 20) throw bad("담당 봉사자를 확인해 주세요.");
+    const ids = [...new Set(b.userIds.map(Number))];
+    for (const id of ids) { const u = db.prepare("SELECT * FROM users WHERE id = ?").get(id); if (!u || !volKindsOf({ ...u, vol_kinds: null }).includes("team")) throw bad("팀 봉사자만 담당으로 정할 수 있어요."); }
+    const before = new Set(db.prepare("SELECT user_id FROM monastery_assignees WHERE monastery_id = ?").all(mid).map((x) => x.user_id));
+    db.exec("BEGIN");
+    try {
+      db.prepare("DELETE FROM monastery_assignees WHERE monastery_id = ?").run(mid);
+      for (const id of ids) db.prepare("INSERT INTO monastery_assignees (monastery_id, user_id, created_by) VALUES (?, ?, ?)").run(mid, id, user.id);
+      db.exec("COMMIT");
+    } catch (e) { db.exec("ROLLBACK"); throw e; }
+    const added = ids.filter((id) => !before.has(id) && id !== user.id);
+    if (added.length) notify(added, "맡은 수도회", `${mon.name} 담당이 되었어요`, "/#/tmoncomm");
+    return ok(200, commOut());
+  }
   const mpm = path.match(/^\/api\/ops\/monasteries\/(\d+)\/photos$/);
   if (mpm && method === "GET") {
     if (!db.prepare("SELECT 1 FROM monasteries WHERE id = ?").get(Number(mpm[1]))) throw notFound("수도회");
@@ -2720,9 +2888,9 @@ async function opsRoute(req, res, user, path, method) {
   if (vpm && method === "POST") {
     const s = db.prepare("SELECT * FROM vol_schedules WHERE id = ?").get(Number(vpm[1]));
     if (!s || !s.monastery_id) throw notFound("방문 일정");
-    if (!visitPhotoRole(user)) return deny("방문 사진은 팀 봉사자와 관리자가 올려요.");
+    if (!visitPhotoRole(user)) return deny("다녀온 수도회 사진은 팀 봉사자와 관리자가 올려요.");
     const { buf, mime } = photoIn(await readJson(req));
-    if (db.prepare("SELECT count(*) AS n FROM visit_photos WHERE schedule_id = ?").get(s.id).n >= VISIT_PHOTO_MAX) throw bad(`방문 사진은 방문마다 ${VISIT_PHOTO_MAX}장까지 올릴 수 있어요.`);
+    if (db.prepare("SELECT count(*) AS n FROM visit_photos WHERE schedule_id = ?").get(s.id).n >= VISIT_PHOTO_MAX) throw bad(`다녀온 수도회 사진은 방문마다 ${VISIT_PHOTO_MAX}장까지 올릴 수 있어요.`);
     db.prepare("INSERT INTO visit_photos (schedule_id, mime, data, created_by) VALUES (?, ?, ?, ?)").run(s.id, mime, buf, user.id);
     return ok(201, visitPhotosOut(s.monastery_id, user));
   }
@@ -2732,7 +2900,7 @@ async function opsRoute(req, res, user, path, method) {
     if (!ph) throw notFound("사진");
     if (method === "GET") { sendPhoto(res, ph); return true; }
     if (method === "DELETE") {
-      if (!r.admin && ph.created_by !== user.id) return deny("방문 사진은 올린 사람과 관리자만 지울 수 있어요.");
+      if (!r.admin && ph.created_by !== user.id) return deny("다녀온 수도회 사진은 올린 사람과 관리자만 지울 수 있어요.");
       db.prepare("DELETE FROM visit_photos WHERE id = ?").run(ph.id);
       return ok(200, visitPhotosOut(ph.monastery_id, user));
     }
@@ -3569,6 +3737,57 @@ function ensureCutLedger(user) {
     return q.ledger.get(id);
   });
 }
+// ---- 실 봉사자 '내 작업': 받은 실타래(실타래 출고 중 출고처 '실 봉사자' = 나) · 전달한 자른실(cut_handins) · 남은 실타래
+const cutWorkers = () => db.prepare("SELECT * FROM users WHERE volunteer = 1 AND vol_kind IN ('dept', 'both') ORDER BY name").all();
+const cutManager = (user) => user.role === "admin" || !!user.vol_leader; // 관리 화면: 관리자 + 리더 봉사자
+function workSums(uid) {
+  const { thread } = cutLedgers();
+  const got = thread ? db.prepare("SELECT coalesce(sum(q.qty), 0) AS n, count(DISTINCT m.id) AS c, max(m.date) AS last FROM stock_moves m JOIN stock_qty q ON q.move_id = m.id WHERE m.ledger_id = ? AND m.type = 'out' AND m.dest = 'worker' AND m.dest_user_id = ?").get(thread.id, uid) : { n: 0, c: 0, last: null };
+  const h = db.prepare("SELECT coalesce(sum(raw_qty), 0) AS raw, coalesce(sum(cut_qty), 0) AS cut, coalesce(sum(CASE WHEN status = 'received' THEN recv_qty END), 0) AS recv, coalesce(sum(CASE WHEN status = 'sent' THEN cut_qty END), 0) AS pending, count(*) AS n, sum(status = 'sent') AS pn, max(date) AS last FROM cut_handins WHERE user_id = ?").get(uid);
+  return { gotThread: got.n, gotTimes: got.c, lastGot: got.last || "", usedThread: h.raw, handedCut: h.cut, receivedCut: h.recv, pendingCut: h.pending, handins: h.n, pendingN: h.pn || 0, lastHandin: h.last || "", leftThread: got.n - h.raw };
+}
+const handinOut = (x, user) => ({ id: x.id, userId: x.user_id, who: x.who || "", date: x.date, optionId: x.option_id, color: x.color || "", rawQty: x.raw_qty, cutQty: x.cut_qty, note: x.note, status: x.status, recvQty: x.recv_qty, recvNote: x.recv_note, recvBy: x.recv_name || "", recvAt: x.recv_at || "",
+  canEdit: x.status === "sent" && (x.user_id === user.id || cutManager(user)) });
+const HANDIN_SQL = "SELECT h.*, u.name AS who, o.name AS color, r.name AS recv_name FROM cut_handins h LEFT JOIN users u ON u.id = h.user_id LEFT JOIN stock_options o ON o.id = h.option_id LEFT JOIN users r ON r.id = h.recv_by";
+function workOut(user) {
+  const cut = ensureCutLedger(null);
+  const mine = db.prepare(`${HANDIN_SQL} WHERE h.user_id = ? ORDER BY h.date DESC, h.id DESC LIMIT 200`).all(user.id).map((x) => handinOut(x, user));
+  const all = db.prepare("SELECT coalesce(sum(recv_qty), 0) AS cut, count(DISTINCT user_id) AS people, count(*) AS n FROM cut_handins WHERE status = 'received'").get();
+  const month = db.prepare("SELECT coalesce(sum(recv_qty), 0) AS cut FROM cut_handins WHERE status = 'received' AND date >= ?").get(today().slice(0, 8) + "01");
+  const reqs = db.prepare("SELECT r.*, u.name AS by_name FROM cut_requests r LEFT JOIN users u ON u.id = r.created_by WHERE r.user_id = ? AND r.done_at IS NULL ORDER BY r.id DESC").all(user.id).map((r) => ({ id: r.id, note: r.note, by: r.by_name || "", at: r.created_at }));
+  return { me: workSums(user.id), handins: mine, requests: reqs, total: { cut: all.cut, people: all.people, handins: all.n, monthCut: month.cut },
+    options: cut ? q.stockOptions.all(cut.id).map((o) => ({ id: o.id, name: o.name })) : [], canWork: user.role !== "admin" && volKindsOf(q.userById.get(user.id) || user).includes("dept"), canManage: cutManager(user) };
+}
+function workManageOut(user) {
+  const workers = cutWorkers().map((u) => {
+    const r = db.prepare("SELECT id, note, created_at FROM cut_requests WHERE user_id = ? AND done_at IS NULL ORDER BY id DESC LIMIT 1").get(u.id);
+    return { id: u.id, name: u.name, ...workSums(u.id), request: r ? { id: r.id, note: r.note, at: r.created_at } : null };
+  }).filter((w) => w.gotThread || w.handins || w.request);
+  const pending = db.prepare(`${HANDIN_SQL} WHERE h.status = 'sent' ORDER BY h.date, h.id`).all().map((x) => handinOut(x, user));
+  const recent = db.prepare(`${HANDIN_SQL} WHERE h.status = 'received' ORDER BY h.recv_at DESC, h.id DESC LIMIT 30`).all().map((x) => handinOut(x, user));
+  return { workers, pending, recent, all: cutWorkers().map((u) => ({ id: u.id, name: u.name })) };
+}
+function handinIn(b) {
+  const cut = ensureCutLedger(null);
+  if (!cut) throw bad("'묵주' 묶음을 찾을 수 없어요.");
+  if (!isDate(b.date)) throw bad("작업일을 확인해 주세요.");
+  if (b.date > today()) throw bad("앞날로는 적을 수 없어요.");
+  const oid = optId(b.optionId), o = oid && q.stockOptions.all(cut.id).find((x) => x.id === oid);
+  if (oid && !o) throw bad("색을 다시 골라 주세요.");
+  const cutQty = teamQty(b.cutQty, "나온 자른실 수");
+  if (!cutQty) throw bad("나온 자른실 수를 적어 주세요.");
+  return { date: b.date, oid: o ? o.id : null, raw: teamQty(b.rawQty, "쓴 실타래 수"), cutQty, note: text(b.note, 300, "메모") || "" };
+}
+// 받을 때 수량 확인: 받은 수량으로 자른실 대장에 입고 (색을 모르면 '기타')
+function receiveHandin(x, qty, note, user) {
+  const cut = ensureCutLedger(null);
+  const opts = q.stockOptions.all(cut.id), o = opts.find((y) => y.id === x.option_id) || opts.find((y) => y.name === "기타") || opts[opts.length - 1];
+  const who = q.userById.get(x.user_id)?.name || "실 봉사자";
+  inTx(() => {
+    db.prepare("UPDATE cut_handins SET status = 'received', recv_qty = ?, recv_note = ?, recv_by = ?, recv_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(qty, note, user.id, x.id);
+    if (qty) refMove(cut, o, "in", qty, x.date, `실 봉사자 ${who} 전달 ${qty}개${qty !== x.cut_qty ? ` (적은 수 ${x.cut_qty}개)` : ""}`, user, { refType: "handin", refId: x.id });
+  });
+}
 // 작업 기록: 작업한 실타래 수(raw_qty) · 나온 자른실 수(skein_qty) · 색(자른실 대장 품목). 실타래는 '내부 실커팅'으로 이미 출고했으니 실타래 대장에서 다시 빼지 않음 (ledger_id 비움)
 function cutJobIn(b) {
   const cut = ensureCutLedger(null);
@@ -3603,7 +3822,7 @@ function cutOut(user) {
     waiting: { total, byColor: names.map((name) => ({ name, sent: sent.get(name) || 0, worked: worked.get(name) || 0 })).filter((x) => x.sent || x.worked) },
     jobs: jobs.map((c) => ({ id: c.id, date: c.date, optionId: c.option_id2, color: c.color, rawQty: c.raw_qty, cutQty: c.skein_qty, workers: c.workers, note: c.note, author: c.author || "", canEdit: user.role === "admin" || c.created_by === user.id })) };
 }
-const MOVE_DEST = ["monastery", "cut", "team", "ext"];
+const MOVE_DEST = ["monastery", "cut", "team", "worker", "ext"]; // worker: 실 봉사자(부서 봉사자 계정)가 집에서 자르려고 받아 감 (실타래만)
 const schedCol = (l) => (/자른실/.test(l.name) ? "thread_qty" : /십자가/.test(l.name) ? "cross_qty" : null);
 // 교육마다 재료 출고 기록으로 더해진 몫 (수녀원 전달 현황의 '출고 기록 n')
 const schedMoveSums = (sid) => {
@@ -3626,6 +3845,12 @@ function moveDestIn(l, b) {
     out.uid = optId(b.destUserId); if (out.uid && !db.prepare("SELECT 1 FROM users WHERE id = ?").get(out.uid)) out.uid = null;
     out.name = text(b.destName, 80, "받는 사람") || "";
     if (!out.uid && !out.name) throw bad("받는 팀 봉사자를 적어 주세요.");
+  } else if (dest === "worker") {
+    if (l.id !== cutLedgers().thread?.id) throw bad("실 봉사자 출고는 실타래만 적어요."); // 받은 실타래는 이 대장에서만 셈(workSums)
+    out.uid = optId(b.destUserId);
+    const u = out.uid && db.prepare("SELECT * FROM users WHERE id = ?").get(out.uid);
+    if (!u || !volKindsOf(u).includes("dept")) throw bad("받는 실 봉사자(부서 봉사자 계정)를 골라 주세요.");
+    out.name = u.name;
   } else if (dest === "ext") out.name = text(b.destName, 80, "받는 곳") || "";
   return out;
 }
@@ -3651,7 +3876,7 @@ function moveParcel(m, l, b, d, user) {
   } else if (b.parcel && (String(b.parcel.carrier || "").trim() || String(b.parcel.trackingNo || "").trim())) {
     const carrier = text(b.parcel.carrier, 40, "택배사") || "", no = text(b.parcel.trackingNo, 60, "송장 번호") || "";
     const contents = `${l.name} ${moveTotal(m.id)}${l.unit}`.slice(0, 200);
-    const party = d.dest === "monastery" ? ["monastery", d.mid, null, ""] : d.dest === "team" ? [d.uid ? "volunteer" : "etc", null, d.uid, d.name] : ["etc", null, null, d.name];
+    const party = d.dest === "monastery" ? ["monastery", d.mid, null, ""] : d.dest === "team" || d.dest === "worker" ? [d.uid ? "volunteer" : "etc", null, d.uid, d.name] : ["etc", null, null, d.name];
     const shared = old && db.prepare("SELECT count(*) AS n FROM stock_moves WHERE shipment_id = ? AND id <> ?").get(old, m.id).n;
     const cur = old && db.prepare("SELECT carrier, tracking_no FROM shipments WHERE id = ?").get(old);
     if (shared && cur && cur.carrier === carrier && cur.tracking_no === no) return; // 같이 보낸 택배를 그대로 둠
@@ -3765,6 +3990,7 @@ const VOL_MENU_FIXED = ["steps2", "nav3"];
 const volMenuSaved = () => { try { const v = JSON.parse(q.setting.get("vol_menu")?.value || "null"); return Array.isArray(v) ? v.filter((k) => VOL_MENU_KEYS.includes(k)) : VOL_MENU_DEFAULT; } catch { return VOL_MENU_DEFAULT; } }; // 관리자 API 에는 저장한 값 그대로
 const volMenu = () => [...new Set([...volMenuSaved(), ...VOL_MENU_FIXED])];
 // 기록 사진: 줄여 올린 JPG·PNG·WEBP 만, 기록당 4장까지
+const SHIFT_SLOTS = ["evening", "weekend"]; // 검수 봉사일 구분: 평일 저녁 · 주말
 const MOVE_PHOTO_MAX = 4;
 function addMovePhoto(m, l, b, user) {
   guardRefMove(m, user, { photo: true });
@@ -3783,11 +4009,12 @@ function sendPhoto(res, ph) {
 function delMovePhoto(ph, m, l, user) { guardRefMove(m, user, { photo: true }); inTx(() => { q.delPhoto.run(ph.id); logStock(l.id, "photo", `${moveKind(m)} 사진 삭제 (${m.date})`, user); }); }
 // 다른 화면(위치 이동·실사 조정·실자르기·타래 배분·구매)에서 생긴 입출고: 한쪽만 바뀌면 재고가 틀어져서 입출고 화면에서는 고치거나 지우지 않음
 //   구매 입고는 다시 만들어지지 않는 줄이라 비고·이슈·입고 검수·사진은 열어 둠 (나머지는 원래 화면에서 고치면 줄이 새로 만들어져 사라짐)
-const REF_INFO = { move: ["위치 이동으로", "재고·보관"], adjust: ["실사 조정으로", "재고·보관"], cutting: ["실자르기로", "실자르기·타래"], handout: ["타래 배분으로", "실자르기·타래"], purchase: ["구매 입고로", "재고·보관"] };
+const REF_INFO = { handin: ["실 봉사자 전달을 받아서", ""], move: ["위치 이동으로", "재고·보관"], adjust: ["실사 조정으로", "재고·보관"], cutting: ["실자르기로", "실자르기·타래"], handout: ["타래 배분으로", "실자르기·타래"], purchase: ["구매 입고로", "재고·보관"] };
 function moveGuide(m, user) {
   if (!m.ref_type) return "";
   const [name, tab] = REF_INFO[m.ref_type] || ["다른 화면에서", ""];
   const head = `${name} 생긴 기록이라 여기서는 ${m.ref_type === "purchase" ? "날짜·수량을 고치거나 지울" : "고치거나 지울"} 수 없어요.`;
+  if (m.ref_type === "handin") return "실 봉사자 전달을 받아서 생긴 입고예요. '재료 › 내 작업'의 실 봉사자 관리에서 받기를 되돌리면 지워져요.";
   if (m.ref_type === "cutting" && /자른실/.test(q.ledger.get(m.ledger_id)?.name || "")) return "자른실 작업으로 생긴 입고예요. '재료 › 입고 › 자른실'의 작업 기록에서 고치거나 지워 주세요.";
   if (user.volunteer || !tab || !opsRole(user).can(m.ref_type === "cutting" || m.ref_type === "handout" ? "cutting" : "stock", "e")) return `${head} 틀렸으면 관리자에게 알려 주세요.`;
   return `${head} '수도회·물류 › ${tab}'에서 ${m.ref_type === "purchase" ? "'실사 조정'으로 맞춰" : "고쳐"} 주세요.`;
@@ -4100,6 +4327,8 @@ async function api(req, res, path) {
       // 일정(보기·내 일정 적기)은 팀 봉사자도 (단계형 메뉴 '소통 › 일정')
       if (/^\/api\/volunteer\/(home|schedules(\/\d+)?)$/.test(path) && await volunteerRoute(req, res, user, path, method, url)) return;
       if (path.startsWith("/api/team/")) { if (await teamRoute(req, res, user, path, method)) return; return send(res, 404, { error: "찾을 수 없어요." }); }
+      // 팀 리더 봉사자: '소통 › 실 봉사자 관리'(받기·우선 전달 요청)
+      if (user.vol_leader && /^\/api\/volunteer\/work(\/|$)/.test(path) && await volunteerRoute(req, res, user, path, method, url)) return;
       if (path.startsWith("/api/volunteer/")) return send(res, 403, { error: "팀 봉사자 계정으로는 볼 수 없어요." });
     } else if (path.startsWith("/api/team/issue")) { if (await teamRoute(req, res, user, path, method)) return; return send(res, 404, { error: "찾을 수 없어요." }); } // 이슈는 부서 봉사자도 (단계형 메뉴 '소통')
     else if (/^\/api\/team\/recovery(\/\d+)?$/.test(path) && volMenu().includes("nav3")) { // 새 메뉴 '완제품 › 묵주 › 입고': 팀 '회수'와 같은 기록
