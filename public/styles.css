@@ -2094,8 +2094,8 @@ th.num .sort-th__btn { justify-content: flex-end; }
 
 /* 봉사자 단계형 메뉴 (DB 설계 v2 1차) */
 .side__cat { margin-top: 6px; }
-.side__catlabel { display: flex; align-items: center; gap: 8px; padding: 8px 12px 2px; font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
-.side__catlabel svg { width: 15px; height: 15px; }
+.side__catlabel { display: flex; align-items: center; gap: 8px; padding: 10px 12px 4px; font-size: 14.5px; font-weight: 800; color: var(--ink); letter-spacing: -.01em; } /* 묶음 제목은 굵고 크게 (봉사자 요청: 눈에 띄게) */
+.side__catlabel svg { width: 17px; height: 17px; color: var(--muted); }
 .side__step .side__stepnum { display: inline-grid; place-items: center; flex-shrink: 0; width: 20px; height: 20px; border-radius: 999px; border: 1.5px solid currentColor; font-size: 11.5px; font-weight: 700; line-height: 1; }
 .side__step.is-active .side__stepnum { background: var(--ink); border-color: var(--ink); color: var(--surface); }
 .side__step .nav-badge, .side__link--sub .nav-badge { margin-left: auto; }

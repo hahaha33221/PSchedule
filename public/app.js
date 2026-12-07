@@ -5651,14 +5651,17 @@
             ]);
           })
         ]));
+        const catGroups = nav3 && !team ? n3Nav() : stepCats(team ? "team" : "dept").map((cat) => group(cat.icon, cat.name, cat.steps.map(([k, l], i) => stepLink(k, l, i + 1))));
+        const comm = group("chat", "소통", team
+            ? [sub("tmoncomm", "수도회 소통", "phone", state.opsCounts?.tmoncomm), state.user.volLeader ? sub("tcutmgr", "실봉사자 소통", "user", state.opsCounts?.["n3-work"]) : null, sub("tthreadcrit", "불량실 사진 모음", "check"), sub("vschedule", "일정", "cal"), nav3 ? null : sub("tissues", "이슈", "note"), sub("vboard", "게시판", "chat"), sub("vnotices", "공지", "bell", state.unreadNotices)]
+            : [sub("vcontacts", "연락·문의 기록", "phone"), sub("vtraining", "기본 교육", "check"), nav3 ? null : sub("vissues", "이슈", "note"), sub("vboard", "게시판", "chat"), sub("vnotices", "공지", "bell", state.unreadNotices)]);
+        // 팀: 교육 관리 → 소통 → 수도원 완제품 관리 (완제품은 봉사·소통을 마친 마지막 단계라 맨 아래, 봉사자 요청). 부서: 묶음들 → 소통
+        const cats = team ? [...catGroups.slice(0, 1), comm, ...catGroups.slice(1)] : [...catGroups, comm];
         return navBox.replaceChildren(...[
           link(team ? "thome" : "vhome", "홈 (오늘 할 일)", "home"),
           link("alerts", "알림", "clock"),
           team ? link("tcal", "캘린더", "cal") : null,
-          ...(nav3 && !team ? n3Nav() : stepCats(team ? "team" : "dept").map((cat) => group(cat.icon, cat.name, cat.steps.map(([k, l], i) => stepLink(k, l, i + 1))))),
-          group("chat", "소통", team
-            ? [sub("tmoncomm", "수도회 소통", "phone", state.opsCounts?.tmoncomm), state.user.volLeader ? sub("tcutmgr", "실 봉사자 관리", "user", state.opsCounts?.["n3-work"]) : null, sub("tthreadcrit", "실타래 검수 기준", "check"), sub("vschedule", "일정", "cal"), nav3 ? null : sub("tissues", "이슈", "note"), sub("vboard", "게시판", "chat"), sub("vnotices", "공지", "bell", state.unreadNotices)]
-            : [sub("vcontacts", "연락·문의 기록", "phone"), sub("vtraining", "기본 교육", "check"), nav3 ? null : sub("vissues", "이슈", "note"), sub("vboard", "게시판", "chat"), sub("vnotices", "공지", "bell", state.unreadNotices)])
+          ...cats
         ].filter(Boolean));
       }
       if (team) return navBox.replaceChildren(
@@ -5757,8 +5760,8 @@
         if (st) { document.title = `${st.cat.steps[st.i][1]} · ${TITLE}`; return show(stepFrame(tab, await stepScreen(tab), team)); }
         if (team && tab === "tins5") { document.title = `하루 봉사 기록 · ${TITLE}`; return show([h("h1", { class: "vol__hello", text: "하루 봉사 기록" }), ...[].concat(await stepScreen(tab))]); } // 메뉴에서 뺀 화면: 예전 주소·관리자 알림으로만 열림
         if (team && tab === "tmoncomm") return show([h("h1", { class: "vol__hello", text: "수도회 소통" }), ...(await opsMonComm())]);
-        if (team && tab === "tthreadcrit") { document.title = `실타래 검수 기준 · ${TITLE}`; return show([h("h1", { class: "vol__hello", text: "실타래 검수 기준" }), ...[].concat(await threadCriteria())]); } // 부서 '재료 › 입고'와 같은 화면 (리더는 적기·사진, 다른 팀 봉사자는 보기)
-        if (team && tab === "tcutmgr") { document.title = `실 봉사자 관리 · ${TITLE}`; return show([h("h1", { class: "vol__hello", text: "실 봉사자 관리" }), ...[].concat(await n3Work("manage"))]); }
+        if (team && tab === "tthreadcrit") { document.title = `불량실 사진 모음 · ${TITLE}`; return show([h("h1", { class: "vol__hello", text: "불량실 사진 모음" }), ...[].concat(await threadCriteria())]); } // 부서 '재료 › 입고'와 같은 화면 (리더는 적기·사진, 다른 팀 봉사자는 보기)
+        if (team && tab === "tcutmgr") { document.title = `실봉사자 소통 · ${TITLE}`; return show([h("h1", { class: "vol__hello", text: "실봉사자 소통" }), ...[].concat(await n3Work("manage"))]); }
         if (tab === (team ? "thome" : "vhome")) return show(await opsHome(team));
         if (tab === "vissues") return show(await teamIssues());
         if (tab === "vcontacts" || tab === "tedu4") return show([h("h1", { class: "vol__hello", text: "연락·문의 기록" }), ...(await opsContacts(team))]);
@@ -7792,7 +7795,7 @@
      봉사자 메뉴는 이 분류로 고정 (예전 메뉴·'메뉴 공개' 켜기는 없앰. 예전 주소는 계속 열림) */
   const N3_DEPT = [
     { name: "재료", icon: "db", kids: [
-      { key: "min", name: "입고", kids: [["n3-thread-in", "실타래", "list"], ["n3-cut-in", "자른실", "tag"], ["n3-cross-in", "묵주십자가", "star"], ["n3-thread-crit", "실타래 검수 기준", "check"]] },
+      { key: "min", name: "입고", kids: [["n3-thread-in", "실타래", "list"], ["n3-cut-in", "자른실", "tag"], ["n3-cross-in", "묵주십자가", "star"], ["n3-thread-crit", "불량실 사진 모음", "check"]] },
       { key: "mout", name: "출고", kids: [["ds1", "수녀원 전달 현황", "people"], ["n3-thread-out", "실타래", "list"], ["n3-cut-out", "자른실", "tag"], ["n3-cross-out", "묵주십자가", "star"]] },
       { key: "mwork", name: "내 작업", kids: [["n3-work", "내 작업", "user"]] }
     ] },
@@ -8091,14 +8094,14 @@
     await draw();
     return [box];
   }
-  // ---- 재료 › 입고 › 실타래 검수 기준: 항목(예: 보풀)마다 불량 사례·정상 사진. 관리자·리더 봉사자가 올리고, 모두 봄
+  // ---- 재료 › 입고 › 불량실 사진 모음 (예전 이름 실타래 검수 기준): 항목(예: 보풀)마다 불량 사례·정상 사진. 관리자·리더 봉사자가 올리고, 모두 봄
   async function threadCriteria() {
     let d = await api("/ops/thread-criteria");
     const box = h("div", { class: "stack" });
     const edit = (c) => {
       const title = h("input", { maxlength: "80", value: c?.title || "", placeholder: "예: 보풀" }), body = h("textarea", { rows: "3", maxlength: "1000", placeholder: "예: 실 표면에 털이 일어나 뭉친 것. 손으로 쓸었을 때 걸리면 불량이에요." }, c?.body || "");
       const sort = h("input", { type: "number", inputmode: "numeric", value: String(c?.sort ?? (d.items.length + 1)) });
-      opsSheet(c ? "검수 기준 고치기" : "검수 기준 항목 추가", [field("항목 이름", title), field("설명", body), field("순서", sort, "작은 수가 위에 보여요")], {
+      opsSheet(c ? "불량실 사진 항목 고치기" : "불량실 사진 항목 추가", [field("항목 이름", title), field("설명", body), field("순서", sort, "작은 수가 위에 보여요")], {
         save: async () => { d = await api(c ? `/ops/thread-criteria/${c.id}` : "/ops/thread-criteria", { method: c ? "PATCH" : "POST", body: { title: title.value, body: body.value, sort: sort.value } }); toast("저장했어요."); draw(); },
         del: c ? async () => { if (!confirm(`'${c.title}' 항목과 사진을 지울까요?`)) return false; d = await api(`/ops/thread-criteria/${c.id}`, { method: "DELETE" }); draw(); } : null
       });
@@ -8115,7 +8118,7 @@
         h("div", { class: "crit-item__photos" }, [
           h("div", { class: "crit-item__col is-bad" }, [h("h3", { class: "crit-item__label", text: "불량 사례" }), panel(c, "bad")]),
           h("div", { class: "crit-item__col is-ok" }, [h("h3", { class: "crit-item__label", text: "정상" }), panel(c, "ok")])])
-      ]))) : h("div", { class: "card empty", text: d.canEdit ? "아직 적은 검수 기준이 없어요. 아래 '항목 추가'로 보풀 같은 불량 유형을 적고 사진을 올려 주세요." : "아직 적은 검수 기준이 없어요. 리더 봉사자가 올리면 여기에 보여요." }),
+      ]))) : h("div", { class: "card empty", text: d.canEdit ? "아직 올린 불량실 사진이 없어요. 아래 '항목 추가'로 보풀 같은 불량 유형을 적고 사진을 올려 주세요." : "아직 올린 불량실 사진이 없어요. 리더 봉사자가 올리면 여기에 보여요." }),
       d.canEdit ? opsAddBtn("항목 추가", () => edit(null)) : null,
       h("p", { class: "muted small", text: "사진을 누르면 크게 보여요." }));
     draw();

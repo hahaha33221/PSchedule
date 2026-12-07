@@ -381,7 +381,17 @@ for (const [role, steps, list] of RUNS) {
   }
   // 왼쪽 메뉴 서랍 (휴대폰)
   if (!ONLY) { await cdp("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true }); await ev(`document.querySelector(".mobilebar .icon-btn")?.click(); 1`); await sleep(350);
-    note(`${role}${tag(steps)} 메뉴`, 360, await ev(`(() => { const s = document.querySelector(".side"); const W = innerWidth; return [...s.querySelectorAll(".side__link, .nav-badge")].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > Math.min(W, s.getBoundingClientRect().right) + 1).map((e) => "메뉴 밖으로 '" + e.innerText.slice(0, 14) + "'"); })()`)); await shot(`${role}${sfx(steps)}-메뉴-360`); }
+    note(`${role}${tag(steps)} 메뉴`, 360, await ev(`(() => { const s = document.querySelector(".side"); const W = innerWidth; return [...s.querySelectorAll(".side__link, .nav-badge")].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > Math.min(W, s.getBoundingClientRect().right) + 1).map((e) => "메뉴 밖으로 '" + e.innerText.slice(0, 14) + "'"); })()`));
+    // 묶음 제목은 굵고 크게, 팀은 교육 관리 → 소통 → 수도원 완제품 관리, 메뉴 이름 '불량실 사진 모음'·'실봉사자 소통'(리더)
+    if (steps && ["leader", "team", "dept"].includes(role)) { const m = await ev(`(() => { const L = [...document.querySelectorAll(".side .side__catlabel")].filter((e) => e.getClientRects().length); const cs = L.map((e) => getComputedStyle(e)); return { cats: L.map((e) => e.innerText.trim()), weak: cs.filter((c) => +c.fontWeight < 700 || parseFloat(c.fontSize) < 14).length, links: [...document.querySelectorAll(".side .side__link .side__text")].map((e) => e.innerText.trim()) }; })()`);
+      const want = role === "dept" ? null : ["교육 관리", "소통", "수도원 완제품 관리"], bad = [];
+      if (!m.cats.length || m.weak) bad.push(`묶음 제목 ${m.weak}/${m.cats.length}개가 작거나 가늘어요`);
+      if (want && m.cats.join() !== want.join()) bad.push(`묶음 순서 ${m.cats.join("→")}`);
+      if (role !== "dept" && (!m.links.includes("불량실 사진 모음") || m.links.includes("실타래 검수 기준"))) bad.push("불량실 사진 모음 이름");
+      if (role === "leader" && (!m.links.includes("실봉사자 소통") || m.links.includes("실 봉사자 관리"))) bad.push("실봉사자 소통 이름");
+      if (role === "dept" && steps === "nav3" && (!m.links.includes("불량실 사진 모음") || m.cats.at(-1) !== "소통")) bad.push(`부서 메뉴 ${m.cats.join("→")}`);
+      note(`${role}${tag(steps)} 메뉴 묶음`, 360, bad); }
+    await shot(`${role}${sfx(steps)}-메뉴-360`); }
 }
 for (const e of new Set(errors)) console.log(`오류 │ ${e.split("\n").slice(0, 2).join(" ")}`);
 for (const [k, w] of problems) console.log(`${k} │ ${[...new Set(w)].join("·")}px`);
