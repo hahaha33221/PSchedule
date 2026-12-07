@@ -2214,41 +2214,39 @@ async function volunteerRoute(req, res, user, path, method, url) {
   }
   // ---- 실 봉사자 '내 작업' (부서 봉사자) · 관리(관리자 + 리더 봉사자)
   if (path === "/api/volunteer/work" && method === "GET") return sendT(res, 200, workOut(user));
-  if (path === "/api/volunteer/work/handins" && method === "POST") {
-    if (!workOut(user).canWork) return sendT(res, 403, { error: "작업 전달은 실 봉사자(부서 봉사자 계정)가 적어요." });
-    const v = handinIn(await readJson(req));
-    inTx(() => {
-      db.prepare("INSERT INTO cut_handins (user_id, date, option_id, raw_qty, cut_qty, note) VALUES (?, ?, ?, ?, ?, ?)").run(user.id, v.date, v.oid, v.raw, v.cutQty, v.note);
-      db.prepare("UPDATE cut_requests SET done_at = datetime('now') WHERE user_id = ? AND done_at IS NULL").run(user.id); // 우선 전달 요청은 전달하면 끝
-    });
-    const mgr = db.prepare("SELECT id FROM users WHERE role = 'admin' OR vol_leader = 1").all().map((u) => u.id).filter((id) => id !== user.id);
-    notify(mgr, "실 봉사자 작업 전달", `${user.name} · 자른실 ${v.cutQty}개를 전달했어요. 받을 때 수량을 확인해 주세요.`, "/#/n3-work/manage");
+  if (path === "/api/volunteer/work/works" && method === "POST") {
+    if (!workOut(user).canWork) return sendT(res, 403, { error: "작업은 실 봉사자(부서 봉사자 계정)가 적어요." });
+    saveWork(null, user.id, workIn(await readJson(req)), user);
     return sendT(res, 201, workOut(user));
   }
-  const hm = path.match(/^\/api\/volunteer\/work\/handins\/(\d+)(\/receive|\/unreceive)?$/);
-  if (hm) {
-    const x = db.prepare("SELECT * FROM cut_handins WHERE id = ?").get(Number(hm[1]));
-    if (!x) throw notFound("작업 전달");
-    const mgr = cutManager(user);
-    if (hm[2] === "/receive" && method === "POST") {
-      if (!mgr) return sendT(res, 403, { error: "받기는 관리자와 리더 봉사자가 해요." });
-      if (x.status !== "sent") throw bad("이미 받은 전달이에요.");
-      const b = await readJson(req), qty = b.qty === "" || b.qty == null ? x.cut_qty : teamQty(b.qty, "받은 수량");
-      receiveHandin(x, qty, text(b.note, 300, "메모") || "", user);
-      return sendT(res, 200, workManageOut(user));
+  const wkm = path.match(/^\/api\/volunteer\/work\/works\/(\d+)$/);
+  if (wkm) {
+    const w = db.prepare("SELECT * FROM cut_works WHERE id = ?").get(Number(wkm[1]));
+    if (!w) throw notFound("작업");
+    if (w.user_id !== user.id && !cutManager(user)) return sendT(res, 403, { error: "적은 사람과 관리자·리더만 고치거나 지울 수 있어요." });
+    const back = () => (w.user_id === user.id ? workOut(user) : workManageOut(user));
+    if (method === "PUT") { saveWork(w.id, w.user_id, workIn(await readJson(req)), user); return sendT(res, 200, back()); }
+    if (method === "DELETE") {
+      if (db.prepare("SELECT 1 FROM cut_deliveries WHERE work_id = ? AND status = 'received'").get(w.id)) return sendT(res, 400, { error: "받기를 마친 전달이 있어 지울 수 없어요. 관리자·리더가 받기를 되돌리면 지울 수 있어요." });
+      db.prepare("DELETE FROM cut_works WHERE id = ?").run(w.id);
+      return sendT(res, 200, back());
     }
-    if (hm[2] === "/unreceive" && method === "POST") {
-      if (!mgr) return sendT(res, 403, { error: "받기 되돌리기는 관리자와 리더 봉사자가 해요." });
-      if (x.status !== "received") throw bad("아직 받지 않은 전달이에요.");
-      inTx(() => { delRefMoves("handin", x.id, user); db.prepare("UPDATE cut_handins SET status = 'sent', recv_qty = NULL, recv_note = '', recv_by = NULL, recv_at = NULL, updated_at = datetime('now') WHERE id = ?").run(x.id); });
-      return sendT(res, 200, workManageOut(user));
-    }
-    if (hm[2]) return sendT(res, 405, { error: "Method not allowed" });
-    if (x.status !== "sent") return sendT(res, 400, { error: "받은 전달은 고치거나 지울 수 없어요. 관리자·리더가 받기를 되돌리면 고칠 수 있어요." });
-    if (x.user_id !== user.id && !mgr) return sendT(res, 403, { error: "적은 사람과 관리자·리더만 고치거나 지울 수 있어요." });
-    if (method === "PATCH") { const v = handinIn(await readJson(req)); db.prepare("UPDATE cut_handins SET date = ?, option_id = ?, raw_qty = ?, cut_qty = ?, note = ?, updated_at = datetime('now') WHERE id = ?").run(v.date, v.oid, v.raw, v.cutQty, v.note, x.id); return sendT(res, 200, x.user_id === user.id ? workOut(user) : workManageOut(user)); }
-    if (method === "DELETE") { db.prepare("DELETE FROM cut_handins WHERE id = ?").run(x.id); return sendT(res, 200, x.user_id === user.id ? workOut(user) : workManageOut(user)); }
     return sendT(res, 405, { error: "Method not allowed" });
+  }
+  const dvm = path.match(/^\/api\/volunteer\/work\/deliveries\/(\d+)\/(receive|unreceive)$/);
+  if (dvm && method === "POST") {
+    const d = db.prepare("SELECT * FROM cut_deliveries WHERE id = ?").get(Number(dvm[1]));
+    if (!d) throw notFound("전달");
+    if (!cutManager(user)) return sendT(res, 403, { error: "받기는 관리자와 리더 봉사자가 해요." });
+    if (dvm[2] === "receive") {
+      if (d.status !== "sent") throw bad("이미 받은 전달이에요.");
+      const b = await readJson(req);
+      receiveDelivery(d, b.qty && typeof b.qty === "object" ? b.qty : null, text(b.note, 300, "메모") || "", user);
+    } else {
+      if (d.status !== "received") throw bad("아직 받지 않은 전달이에요.");
+      inTx(() => { delRefMoves("cutdeliv", d.id, user); db.prepare("UPDATE cut_deliveries SET status = 'sent', recv_note = '', recv_by = NULL, recv_at = NULL, updated_at = datetime('now') WHERE id = ?").run(d.id); db.prepare("UPDATE cut_delivery_qty SET recv_qty = NULL WHERE delivery_id = ?").run(d.id); });
+    }
+    return sendT(res, 200, workManageOut(user));
   }
   if (path === "/api/volunteer/work/manage" && method === "GET") {
     if (!cutManager(user)) return sendT(res, 403, { error: "실 봉사자 관리는 관리자와 리더 봉사자가 봐요." });
@@ -2258,18 +2256,35 @@ async function volunteerRoute(req, res, user, path, method, url) {
     if (!cutManager(user)) return sendT(res, 403, { error: "우선 전달 요청은 관리자와 리더 봉사자가 보내요." });
     const b = await readJson(req), uid = optId(b.userId), u = uid && q.userById.get(uid);
     if (!u || !volKindsOf(u).includes("dept")) throw bad("실 봉사자를 골라 주세요.");
-    const note = text(b.note, 300, "요청 내용") || "";
-    db.prepare("INSERT INTO cut_requests (user_id, note, created_by) VALUES (?, ?, ?)").run(u.id, note, user.id);
-    notify([u.id], "우선 전달 요청", note || "자른 실을 먼저 전달해 주세요. '재료 › 내 작업'에서 전달을 적어 주세요.", "/#/n3-work");
+    const cut = ensureCutLedger(null), oid = optId(b.optionId), o = oid && cut && q.stockOptions.all(cut.id).find((x) => x.id === oid);
+    if (oid && !o) throw bad("색을 다시 골라 주세요.");
+    const qty = teamQty(b.qty, "수량") || null, due = optDate(b.dueDate, "기한") || null, note = text(b.note, 300, "요청 내용") || "";
+    if (!o && !qty && !note) throw bad("필요한 색·수량이나 요청 내용을 적어 주세요.");
+    db.prepare("INSERT INTO cut_priority (user_id, option_id, qty, due_date, note, created_by) VALUES (?, ?, ?, ?, ?, ?)").run(u.id, o ? o.id : null, qty, due, note, user.id);
+    const what = [o ? o.name : "", qty ? `자른실 ${qty}개` : ""].filter(Boolean).join(" ");
+    notify([u.id], "우선 전달 요청이 왔어요", [what && `${what}${due ? ` · ${due.slice(5).replace("-", "/")}까지` : ""}`, note].filter(Boolean).join(" · ") || "자른 실을 먼저 전달해 주세요.", "/#/n3-work/ask");
     return sendT(res, 201, workManageOut(user));
   }
-  const rqm = path.match(/^\/api\/volunteer\/work\/requests\/(\d+)$/);
-  if (rqm && method === "DELETE") {
-    const r = db.prepare("SELECT * FROM cut_requests WHERE id = ?").get(Number(rqm[1]));
+  const rqm = path.match(/^\/api\/volunteer\/work\/requests\/(\d+)(\/answer)?$/);
+  if (rqm) {
+    const r = db.prepare("SELECT * FROM cut_priority WHERE id = ?").get(Number(rqm[1]));
     if (!r) throw notFound("요청");
-    if (!cutManager(user)) return sendT(res, 403, { error: "요청 거두기는 관리자와 리더 봉사자가 해요." });
-    db.prepare("UPDATE cut_requests SET done_at = datetime('now') WHERE id = ?").run(r.id);
-    return sendT(res, 200, workManageOut(user));
+    if (rqm[2] && method === "POST") {
+      if (r.user_id !== user.id) return sendT(res, 403, { error: "요청을 받은 실 봉사자가 답해요." });
+      if (r.done_at) throw bad("이미 끝난 요청이에요.");
+      const b = await readJson(req), answer = b.answer === "yes" ? "yes" : b.answer === "no" ? "no" : null;
+      if (!answer) throw bad("가능해요·불가능해요 중에 골라 주세요.");
+      db.prepare("UPDATE cut_priority SET answer = ?, answered_at = datetime('now') WHERE id = ?").run(answer, r.id);
+      const to = [r.created_by, ...db.prepare("SELECT id FROM users WHERE role = 'admin' OR vol_leader = 1").all().map((u) => u.id)].filter((x) => x && x !== user.id);
+      notify(to, "우선 전달 요청 답", `${user.name}님: ${answer === "yes" ? "가능해요" : "불가능해요"}`, "/#/n3-work/manage");
+      return sendT(res, 200, workOut(user));
+    }
+    if (!rqm[2] && method === "DELETE") {
+      if (!cutManager(user)) return sendT(res, 403, { error: "요청 거두기는 관리자와 리더 봉사자가 해요." });
+      db.prepare("UPDATE cut_priority SET done_at = datetime('now') WHERE id = ?").run(r.id);
+      return sendT(res, 200, workManageOut(user));
+    }
+    return sendT(res, 405, { error: "Method not allowed" });
   }
   // 새 메뉴 재료 출고: 받는 수도원과 그 교육(요청 수량 · 이미 보낸 실·십자가)
   if (path === "/api/volunteer/dest-options" && method === "GET") {
@@ -2636,14 +2651,14 @@ function opsCounts(user) {
   }
   if (r.dept) {
     // 내 작업: 나에게 온 우선 전달 요청 + (관리자·리더) 받을 전달
-    c["n3-work"] = one("SELECT count(*) AS n FROM cut_requests WHERE user_id = ? AND done_at IS NULL", user.id) + (cutManager(user) ? one("SELECT count(*) AS n FROM cut_handins WHERE status = 'sent'") : 0);
+    c["n3-work"] = one("SELECT count(*) AS n FROM cut_priority WHERE user_id = ? AND done_at IS NULL AND answer = ''", user.id) + (cutManager(user) ? one("SELECT count(*) AS n FROM cut_deliveries WHERE status = 'sent'") : 0);
     c.dr1 = one("SELECT count(*) AS n FROM shipments WHERE direction = 'in' AND status = 'sent'");
     c.ds3 = one("SELECT count(*) AS n FROM shipments WHERE direction = 'out' AND status = 'ready'");
   }
   if (r.team) {
     // 수도회 소통: 내가 맡은 수도회에 남은 후속 조치 · 팀 리더의 '실 봉사자 관리': 받을 전달
     c.tmoncomm = one("SELECT count(*) AS n FROM contact_logs c JOIN monastery_assignees a ON a.monastery_id = c.monastery_id AND a.user_id = ? WHERE c.target_type = 'monastery' AND c.done = 0 AND c.follow_up <> ''", user.id);
-    if (c["n3-work"] == null && cutManager(user)) c["n3-work"] = one("SELECT count(*) AS n FROM cut_handins WHERE status = 'sent'");
+    if (c["n3-work"] == null && cutManager(user)) c["n3-work"] = one("SELECT count(*) AS n FROM cut_deliveries WHERE status = 'sent'");
   }
   c.followups = one("SELECT count(*) AS n FROM contact_logs WHERE done = 0 AND follow_up <> '' AND due_date IS NOT NULL AND due_date <= ? AND created_by = ?", t, user.id);
   return c;
@@ -2831,7 +2846,11 @@ async function opsRoute(req, res, user, path, method) {
     if (method === "GET") { if (!cur) throw notFound("대표 사진"); sendPhoto(res, cur); return true; }
     if (method === "PUT") {
       if (!visitPhotoRole(user)) return deny("수도회 대표 사진은 팀 봉사자와 관리자가 올려요.");
-      const { buf, mime } = photoIn(await readJson(req));
+      const b = await readJson(req);
+      // 그 수도회의 다녀온 수도회 사진 하나를 골라 대표 사진으로 (새로 올리기도 됨)
+      const vp = b.visitPhotoId != null ? db.prepare("SELECT p.mime, p.data FROM visit_photos p JOIN vol_schedules s ON s.id = p.schedule_id WHERE p.id = ? AND s.monastery_id = ?").get(Number(b.visitPhotoId), mid) : null;
+      if (b.visitPhotoId != null && !vp) throw bad("그 수도회의 다녀온 수도회 사진을 골라 주세요.");
+      const { buf, mime } = vp ? { buf: vp.data, mime: vp.mime } : photoIn(b);
       db.prepare("INSERT INTO monastery_covers (monastery_id, mime, data, created_by) VALUES (?, ?, ?, ?) ON CONFLICT(monastery_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, created_by = excluded.created_by, created_at = datetime('now')").run(mid, mime, buf, user.id);
       return ok(200, monOut());
     }
@@ -3490,7 +3509,7 @@ function refMove(l, o, type, qty, date, note, user, { location = null, to = null
 }
 function delRefMoves(refType, refId, user) {
   for (const m of db.prepare("SELECT * FROM stock_moves WHERE ref_type = ? AND ref_id = ?").all(refType, refId)) {
-    logStock(m.ledger_id, "delete", `${m.type === "in" ? "입고" : "출고"} 지움 (${m.date}, ${{ cutting: "실자르기", handout: "타래 배분" }[refType] || refType} 기록을 고치거나 지워서)`, user);
+    logStock(m.ledger_id, "delete", `${m.type === "in" ? "입고" : "출고"} 지움 (${m.date}, ${{ cutting: "실자르기", handout: "타래 배분", cutdeliv: "실 봉사자 전달" }[refType] || refType} 기록을 고치거나 지워서)`, user);
     q.delStockMove.run(m.id);
   }
 }
@@ -3737,55 +3756,132 @@ function ensureCutLedger(user) {
     return q.ledger.get(id);
   });
 }
-// ---- 실 봉사자 '내 작업': 받은 실타래(실타래 출고 중 출고처 '실 봉사자' = 나) · 전달한 자른실(cut_handins) · 남은 실타래
+// ---- 실 봉사자 '내 작업': 받은 실타래(실타래 출고 중 출고처 '실 봉사자' = 나) · 작업(cut_works: 받은 실타래 + 전달 여러 번)
 const cutWorkers = () => db.prepare("SELECT * FROM users WHERE volunteer = 1 AND vol_kind IN ('dept', 'both') ORDER BY name").all();
 const cutManager = (user) => user.role === "admin" || !!user.vol_leader; // 관리 화면: 관리자 + 리더 봉사자
+// 작업 1건 = 받은 실타래(색마다 타래) + 전달 여러 번(색마다 자른실 개수). 전달이 하나라도 있으면 '완료'
 function workSums(uid) {
   const { thread } = cutLedgers();
   const got = thread ? db.prepare("SELECT coalesce(sum(q.qty), 0) AS n, count(DISTINCT m.id) AS c, max(m.date) AS last FROM stock_moves m JOIN stock_qty q ON q.move_id = m.id WHERE m.ledger_id = ? AND m.type = 'out' AND m.dest = 'worker' AND m.dest_user_id = ?").get(thread.id, uid) : { n: 0, c: 0, last: null };
-  const h = db.prepare("SELECT coalesce(sum(raw_qty), 0) AS raw, coalesce(sum(cut_qty), 0) AS cut, coalesce(sum(CASE WHEN status = 'received' THEN recv_qty END), 0) AS recv, coalesce(sum(CASE WHEN status = 'sent' THEN cut_qty END), 0) AS pending, count(*) AS n, sum(status = 'sent') AS pn, max(date) AS last FROM cut_handins WHERE user_id = ?").get(uid);
-  return { gotThread: got.n, gotTimes: got.c, lastGot: got.last || "", usedThread: h.raw, handedCut: h.cut, receivedCut: h.recv, pendingCut: h.pending, handins: h.n, pendingN: h.pn || 0, lastHandin: h.last || "", leftThread: got.n - h.raw };
+  const recv = db.prepare("SELECT coalesce(sum(t.qty), 0) AS n FROM cut_work_threads t JOIN cut_works w ON w.id = t.work_id WHERE w.user_id = ?").get(uid).n;
+  const d = db.prepare("SELECT coalesce(sum(x.qty), 0) AS cut, coalesce(sum(CASE WHEN d.status = 'received' THEN x.recv_qty END), 0) AS recv, coalesce(sum(CASE WHEN d.status = 'sent' THEN x.qty END), 0) AS pending FROM cut_delivery_qty x JOIN cut_deliveries d ON d.id = x.delivery_id WHERE d.user_id = ?").get(uid);
+  const w = db.prepare("SELECT count(*) AS n, coalesce(sum(EXISTS (SELECT 1 FROM cut_deliveries d WHERE d.work_id = w.id)), 0) AS done, max(w.recv_date) AS last FROM cut_works w WHERE w.user_id = ?").get(uid);
+  const pn = db.prepare("SELECT count(*) AS n FROM cut_deliveries WHERE user_id = ? AND status = 'sent'").get(uid).n;
+  return { ledgerThread: got.n, ledgerTimes: got.c, lastGot: got.last || "", recvThread: recv, handedCut: d.cut, receivedCut: d.recv, pendingCut: d.pending, works: w.n, doneWorks: w.done, lastWork: w.last || "", pendingN: pn };
 }
-const handinOut = (x, user) => ({ id: x.id, userId: x.user_id, who: x.who || "", date: x.date, optionId: x.option_id, color: x.color || "", rawQty: x.raw_qty, cutQty: x.cut_qty, note: x.note, status: x.status, recvQty: x.recv_qty, recvNote: x.recv_note, recvBy: x.recv_name || "", recvAt: x.recv_at || "",
-  canEdit: x.status === "sent" && (x.user_id === user.id || cutManager(user)) });
-const HANDIN_SQL = "SELECT h.*, u.name AS who, o.name AS color, r.name AS recv_name FROM cut_handins h LEFT JOIN users u ON u.id = h.user_id LEFT JOIN stock_options o ON o.id = h.option_id LEFT JOIN users r ON r.id = h.recv_by";
+const deliveryItems = (id) => db.prepare("SELECT x.option_id, x.qty, x.recv_qty, o.name FROM cut_delivery_qty x LEFT JOIN stock_options o ON o.id = x.option_id WHERE x.delivery_id = ? ORDER BY o.id").all(id)
+  .map((x) => ({ optionId: x.option_id, name: x.name || "", qty: x.qty, recvQty: x.recv_qty }));
+const deliveryOut = (d, user) => {
+  const items = deliveryItems(d.id);
+  return { id: d.id, workId: d.work_id, userId: d.user_id, who: d.who || "", date: d.date, status: d.status, items, total: items.reduce((n, x) => n + x.qty, 0), recvTotal: d.status === "received" ? items.reduce((n, x) => n + (x.recvQty || 0), 0) : null,
+    recvNote: d.recv_note, recvBy: d.recv_name || "", recvAt: d.recv_at || "", canEdit: d.status === "sent" && (d.user_id === user.id || cutManager(user)) };
+};
+const DELIV_SQL = "SELECT d.*, u.name AS who, r.name AS recv_name FROM cut_deliveries d LEFT JOIN users u ON u.id = d.user_id LEFT JOIN users r ON r.id = d.recv_by";
+function cutWorkOut(w, user) {
+  const threads = db.prepare("SELECT t.option_id, t.qty, o.name FROM cut_work_threads t LEFT JOIN stock_options o ON o.id = t.option_id WHERE t.work_id = ? ORDER BY o.id").all(w.id).map((x) => ({ optionId: x.option_id, name: x.name || "", qty: x.qty }));
+  const deliveries = db.prepare(`${DELIV_SQL} WHERE d.work_id = ? ORDER BY d.date, d.id`).all(w.id).map((d) => deliveryOut(d, user));
+  return { id: w.id, userId: w.user_id, who: w.who || "", recvDate: w.recv_date, note: w.note, threads, threadTotal: threads.reduce((n, x) => n + x.qty, 0), deliveries,
+    status: deliveries.length ? "done" : "doing", endDate: deliveries.reduce((d, x) => (x.date > d ? x.date : d), ""), cutTotal: deliveries.reduce((n, x) => n + x.total, 0),
+    recvCut: deliveries.reduce((n, x) => n + (x.recvTotal || 0), 0), canEdit: w.user_id === user.id || cutManager(user), locked: deliveries.some((x) => x.status === "received") };
+}
+const cutPriorityOut = (r) => ({ id: r.id, userId: r.user_id, who: r.who || "", optionId: r.option_id, color: r.color || "", qty: r.qty, dueDate: r.due_date || "", note: r.note, answer: r.answer, answeredAt: r.answered_at || "", by: r.by_name || "", at: r.created_at });
+const PRIORITY_SQL = "SELECT r.*, u.name AS who, b.name AS by_name, o.name AS color FROM cut_priority r LEFT JOIN users u ON u.id = r.user_id LEFT JOIN users b ON b.id = r.created_by LEFT JOIN stock_options o ON o.id = r.option_id";
 function workOut(user) {
-  const cut = ensureCutLedger(null);
-  const mine = db.prepare(`${HANDIN_SQL} WHERE h.user_id = ? ORDER BY h.date DESC, h.id DESC LIMIT 200`).all(user.id).map((x) => handinOut(x, user));
-  const all = db.prepare("SELECT coalesce(sum(recv_qty), 0) AS cut, count(DISTINCT user_id) AS people, count(*) AS n FROM cut_handins WHERE status = 'received'").get();
-  const month = db.prepare("SELECT coalesce(sum(recv_qty), 0) AS cut FROM cut_handins WHERE status = 'received' AND date >= ?").get(today().slice(0, 8) + "01");
-  const reqs = db.prepare("SELECT r.*, u.name AS by_name FROM cut_requests r LEFT JOIN users u ON u.id = r.created_by WHERE r.user_id = ? AND r.done_at IS NULL ORDER BY r.id DESC").all(user.id).map((r) => ({ id: r.id, note: r.note, by: r.by_name || "", at: r.created_at }));
-  return { me: workSums(user.id), handins: mine, requests: reqs, total: { cut: all.cut, people: all.people, handins: all.n, monthCut: month.cut },
-    options: cut ? q.stockOptions.all(cut.id).map((o) => ({ id: o.id, name: o.name })) : [], canWork: user.role !== "admin" && volKindsOf(q.userById.get(user.id) || user).includes("dept"), canManage: cutManager(user) };
+  const { thread } = cutLedgers(), cut = ensureCutLedger(null);
+  const works = db.prepare("SELECT * FROM cut_works WHERE user_id = ? ORDER BY recv_date DESC, id DESC LIMIT 200").all(user.id).map((w) => cutWorkOut(w, user));
+  const all = db.prepare("SELECT coalesce(sum(x.recv_qty), 0) AS cut, count(DISTINCT d.user_id) AS people FROM cut_delivery_qty x JOIN cut_deliveries d ON d.id = x.delivery_id WHERE d.status = 'received'").get();
+  // 참고: 실타래 대장 출고(출고처 '실 봉사자' = 나) 최근 10번
+  const got = thread ? db.prepare("SELECT m.id, m.date FROM stock_moves m WHERE m.ledger_id = ? AND m.type = 'out' AND m.dest = 'worker' AND m.dest_user_id = ? ORDER BY m.date DESC, m.id DESC LIMIT 10").all(thread.id, user.id)
+    .map((m) => ({ id: m.id, date: m.date, items: db.prepare("SELECT q.option_id, q.qty, o.name FROM stock_qty q LEFT JOIN stock_options o ON o.id = q.option_id WHERE q.move_id = ? AND q.qty <> 0").all(m.id).map((x) => ({ optionId: x.option_id, name: x.name || "", qty: x.qty })) })) : [];
+  const requests = db.prepare(`${PRIORITY_SQL} WHERE r.user_id = ? AND r.done_at IS NULL ORDER BY r.id DESC`).all(user.id).map(cutPriorityOut);
+  return { name: user.name, me: workSums(user.id), works, requests, ledgerGot: got, total: { cut: all.cut, people: all.people },
+    threadOptions: thread ? q.stockOptions.all(thread.id).map((o) => ({ id: o.id, name: o.name, color: optColor(o) })) : [], cutOptions: cut ? q.stockOptions.all(cut.id).map((o) => ({ id: o.id, name: o.name, color: optColor(o) })) : [],
+    canWork: user.role !== "admin" && volKindsOf(q.userById.get(user.id) || user).includes("dept"), canManage: cutManager(user) };
 }
 function workManageOut(user) {
   const workers = cutWorkers().map((u) => {
-    const r = db.prepare("SELECT id, note, created_at FROM cut_requests WHERE user_id = ? AND done_at IS NULL ORDER BY id DESC LIMIT 1").get(u.id);
-    return { id: u.id, name: u.name, ...workSums(u.id), request: r ? { id: r.id, note: r.note, at: r.created_at } : null };
-  }).filter((w) => w.gotThread || w.handins || w.request);
-  const pending = db.prepare(`${HANDIN_SQL} WHERE h.status = 'sent' ORDER BY h.date, h.id`).all().map((x) => handinOut(x, user));
-  const recent = db.prepare(`${HANDIN_SQL} WHERE h.status = 'received' ORDER BY h.recv_at DESC, h.id DESC LIMIT 30`).all().map((x) => handinOut(x, user));
-  return { workers, pending, recent, all: cutWorkers().map((u) => ({ id: u.id, name: u.name })) };
-}
-function handinIn(b) {
+    const r = db.prepare(`${PRIORITY_SQL} WHERE r.user_id = ? AND r.done_at IS NULL ORDER BY r.id DESC LIMIT 1`).get(u.id);
+    return { id: u.id, name: u.name, ...workSums(u.id), request: r ? cutPriorityOut(r) : null };
+  }).filter((w) => w.ledgerThread || w.works || w.request);
+  const pending = db.prepare(`${DELIV_SQL} WHERE d.status = 'sent' ORDER BY d.date, d.id`).all().map((d) => deliveryOut(d, user));
+  const recent = db.prepare(`${DELIV_SQL} WHERE d.status = 'received' ORDER BY d.recv_at DESC, d.id DESC LIMIT 30`).all().map((d) => deliveryOut(d, user));
   const cut = ensureCutLedger(null);
-  if (!cut) throw bad("'묵주' 묶음을 찾을 수 없어요.");
-  if (!isDate(b.date)) throw bad("작업일을 확인해 주세요.");
-  if (b.date > today()) throw bad("앞날로는 적을 수 없어요.");
-  const oid = optId(b.optionId), o = oid && q.stockOptions.all(cut.id).find((x) => x.id === oid);
-  if (oid && !o) throw bad("색을 다시 골라 주세요.");
-  const cutQty = teamQty(b.cutQty, "나온 자른실 수");
-  if (!cutQty) throw bad("나온 자른실 수를 적어 주세요.");
-  return { date: b.date, oid: o ? o.id : null, raw: teamQty(b.rawQty, "쓴 실타래 수"), cutQty, note: text(b.note, 300, "메모") || "" };
+  return { workers, pending, recent, all: cutWorkers().map((u) => ({ id: u.id, name: u.name })), cutOptions: cut ? q.stockOptions.all(cut.id).map((o) => ({ id: o.id, name: o.name, color: optColor(o) })) : [] };
 }
-// 받을 때 수량 확인: 받은 수량으로 자른실 대장에 입고 (색을 모르면 '기타')
-function receiveHandin(x, qty, note, user) {
-  const cut = ensureCutLedger(null);
-  const opts = q.stockOptions.all(cut.id), o = opts.find((y) => y.id === x.option_id) || opts.find((y) => y.name === "기타") || opts[opts.length - 1];
-  const who = q.userById.get(x.user_id)?.name || "실 봉사자";
+// 색마다 수량 {옵션 id: 수} → [[옵션, 수]] (0·빈칸은 뺌)
+function qtyMap(v, opts, label) {
+  if (v == null) return [];
+  if (typeof v !== "object" || Array.isArray(v)) throw bad(`${label}을 확인해 주세요.`);
+  const out = [];
+  for (const [k, raw] of Object.entries(v)) {
+    const n = teamQty(raw, label); if (!n) continue;
+    const o = opts.find((x) => x.id === Number(k)); if (!o) throw bad("색을 다시 골라 주세요.");
+    out.push([o, n]);
+  }
+  return out;
+}
+function workIn(b) {
+  const { thread } = cutLedgers(), cut = ensureCutLedger(null);
+  if (!thread || !cut) throw bad("'묵주' 묶음의 실타래 대장을 찾을 수 없어요.");
+  if (!isDate(b.recvDate)) throw bad("받은 날짜를 확인해 주세요.");
+  if (b.recvDate > today()) throw bad("받은 날짜는 앞날로 적을 수 없어요.");
+  const threads = qtyMap(b.threads, q.stockOptions.all(thread.id), "받은 실타래 수");
+  const cutOpts = q.stockOptions.all(cut.id);
+  if (b.deliveries != null && (!Array.isArray(b.deliveries) || b.deliveries.length > 30)) throw bad("전달 정보를 확인해 주세요.");
+  const deliveries = (b.deliveries || []).map((x) => {
+    if (!x || typeof x !== "object") throw bad("전달 정보를 확인해 주세요.");
+    if (!isDate(x.date)) throw bad("전달한 날짜를 적어 주세요.");
+    if (x.date > today()) throw bad("전달한 날짜는 앞날로 적을 수 없어요.");
+    if (x.date < b.recvDate) throw bad("전달한 날짜는 받은 날짜보다 앞설 수 없어요.");
+    const items = qtyMap(x.qty, cutOpts, "전달한 자른실 수");
+    if (!items.length) throw bad("전달한 자른실 수를 색마다 적어 주세요.");
+    return { id: optId(x.id), date: x.date, items };
+  });
+  return { recvDate: b.recvDate, threads, deliveries, note: text(b.note, 300, "메모") || "" };
+}
+// 작업 저장: 받은 실타래는 통째로 바꿈, 전달은 받은(확인된) 것은 그대로 두고 나머지를 맞춤. 새 전달이 있으면 관리자·리더 알림 + 우선 전달 요청 닫힘
+function saveWork(id, uid, v, user) {
+  let added = 0;
   inTx(() => {
-    db.prepare("UPDATE cut_handins SET status = 'received', recv_qty = ?, recv_note = ?, recv_by = ?, recv_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(qty, note, user.id, x.id);
-    if (qty) refMove(cut, o, "in", qty, x.date, `실 봉사자 ${who} 전달 ${qty}개${qty !== x.cut_qty ? ` (적은 수 ${x.cut_qty}개)` : ""}`, user, { refType: "handin", refId: x.id });
+    if (id) db.prepare("UPDATE cut_works SET recv_date = ?, note = ?, updated_at = datetime('now') WHERE id = ?").run(v.recvDate, v.note, id);
+    else id = Number(db.prepare("INSERT INTO cut_works (user_id, recv_date, note) VALUES (?, ?, ?)").run(uid, v.recvDate, v.note).lastInsertRowid);
+    db.prepare("DELETE FROM cut_work_threads WHERE work_id = ?").run(id);
+    for (const [o, n] of v.threads) db.prepare("INSERT INTO cut_work_threads (work_id, option_id, qty) VALUES (?, ?, ?)").run(id, o.id, n);
+    const old = db.prepare("SELECT * FROM cut_deliveries WHERE work_id = ?").all(id), keep = new Set();
+    for (const d of v.deliveries) {
+      const cur = d.id && old.find((x) => x.id === d.id);
+      if (cur && cur.status === "received") { keep.add(cur.id); continue; } // 받은 전달은 고치지 않음 (받기를 되돌리면 고칠 수 있음)
+      let did = cur?.id;
+      if (cur) db.prepare("UPDATE cut_deliveries SET date = ?, updated_at = datetime('now') WHERE id = ?").run(d.date, cur.id);
+      else { did = Number(db.prepare("INSERT INTO cut_deliveries (work_id, user_id, date) VALUES (?, ?, ?)").run(id, uid, d.date).lastInsertRowid); added++; }
+      keep.add(did);
+      db.prepare("DELETE FROM cut_delivery_qty WHERE delivery_id = ?").run(did);
+      for (const [o, n] of d.items) db.prepare("INSERT INTO cut_delivery_qty (delivery_id, option_id, qty) VALUES (?, ?, ?)").run(did, o.id, n);
+    }
+    for (const x of old) if (!keep.has(x.id) && x.status === "sent") db.prepare("DELETE FROM cut_deliveries WHERE id = ?").run(x.id);
+    if (added) db.prepare("UPDATE cut_priority SET done_at = datetime('now') WHERE user_id = ? AND done_at IS NULL").run(uid); // 우선 전달 요청은 전달하면 끝
+  });
+  if (added) {
+    const who = q.userById.get(uid)?.name || "실 봉사자";
+    const mgr = db.prepare("SELECT id FROM users WHERE role = 'admin' OR vol_leader = 1").all().map((u) => u.id).filter((x) => x !== user.id);
+    notify(mgr, "실 봉사자 작업 전달", `${who}님이 자른실을 전달했어요. 받을 때 수량을 확인해 주세요.`, "/#/n3-work/manage");
+  }
+  return id;
+}
+// 받을 때 색마다 수량 확인 → 확인한 수량으로 자른실 대장에 입고 (한 번의 입고, ref_type 'cutdeliv')
+function receiveDelivery(d, qty, note, user) {
+  const cut = ensureCutLedger(null), items = db.prepare("SELECT * FROM cut_delivery_qty WHERE delivery_id = ?").all(d.id);
+  const who = q.userById.get(d.user_id)?.name || "실 봉사자";
+  const recv = items.map((x) => [x, qty && Object.hasOwn(qty, x.option_id) ? teamQty(qty[x.option_id], "받은 수량") ?? 0 : x.qty]);
+  inTx(() => {
+    for (const [x, n] of recv) db.prepare("UPDATE cut_delivery_qty SET recv_qty = ? WHERE delivery_id = ? AND option_id = ?").run(n, d.id, x.option_id);
+    db.prepare("UPDATE cut_deliveries SET status = 'received', recv_note = ?, recv_by = ?, recv_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(note, user.id, d.id);
+    const q2 = Object.fromEntries(recv.filter(([, n]) => n > 0).map(([x, n]) => [x.option_id, n]));
+    const sum = recv.reduce((n, [, m]) => n + m, 0), wrote = items.reduce((n, x) => n + x.qty, 0);
+    if (sum) {
+      const mid = addStockMoveFrom(cut, { type: "in", date: d.date, note: `실 봉사자 ${who} 전달 ${sum}개${sum !== wrote ? ` (적은 수 ${wrote}개)` : ""}` , qty: q2 }, user);
+      db.prepare("UPDATE stock_moves SET ref_type = 'cutdeliv', ref_id = ? WHERE id = ?").run(d.id, mid);
+    }
   });
 }
 // 작업 기록: 작업한 실타래 수(raw_qty) · 나온 자른실 수(skein_qty) · 색(자른실 대장 품목). 실타래는 '내부 실커팅'으로 이미 출고했으니 실타래 대장에서 다시 빼지 않음 (ledger_id 비움)
@@ -4009,12 +4105,12 @@ function sendPhoto(res, ph) {
 function delMovePhoto(ph, m, l, user) { guardRefMove(m, user, { photo: true }); inTx(() => { q.delPhoto.run(ph.id); logStock(l.id, "photo", `${moveKind(m)} 사진 삭제 (${m.date})`, user); }); }
 // 다른 화면(위치 이동·실사 조정·실자르기·타래 배분·구매)에서 생긴 입출고: 한쪽만 바뀌면 재고가 틀어져서 입출고 화면에서는 고치거나 지우지 않음
 //   구매 입고는 다시 만들어지지 않는 줄이라 비고·이슈·입고 검수·사진은 열어 둠 (나머지는 원래 화면에서 고치면 줄이 새로 만들어져 사라짐)
-const REF_INFO = { handin: ["실 봉사자 전달을 받아서", ""], move: ["위치 이동으로", "재고·보관"], adjust: ["실사 조정으로", "재고·보관"], cutting: ["실자르기로", "실자르기·타래"], handout: ["타래 배분으로", "실자르기·타래"], purchase: ["구매 입고로", "재고·보관"] };
+const REF_INFO = { cutdeliv: ["실 봉사자 전달을 받아서", ""], move: ["위치 이동으로", "재고·보관"], adjust: ["실사 조정으로", "재고·보관"], cutting: ["실자르기로", "실자르기·타래"], handout: ["타래 배분으로", "실자르기·타래"], purchase: ["구매 입고로", "재고·보관"] };
 function moveGuide(m, user) {
   if (!m.ref_type) return "";
   const [name, tab] = REF_INFO[m.ref_type] || ["다른 화면에서", ""];
   const head = `${name} 생긴 기록이라 여기서는 ${m.ref_type === "purchase" ? "날짜·수량을 고치거나 지울" : "고치거나 지울"} 수 없어요.`;
-  if (m.ref_type === "handin") return "실 봉사자 전달을 받아서 생긴 입고예요. '재료 › 내 작업'의 실 봉사자 관리에서 받기를 되돌리면 지워져요.";
+  if (m.ref_type === "cutdeliv") return "실 봉사자 전달을 받아서 생긴 입고예요. '재료 › 내 작업'의 실 봉사자 관리에서 받기를 되돌리면 지워져요.";
   if (m.ref_type === "cutting" && /자른실/.test(q.ledger.get(m.ledger_id)?.name || "")) return "자른실 작업으로 생긴 입고예요. '재료 › 입고 › 자른실'의 작업 기록에서 고치거나 지워 주세요.";
   if (user.volunteer || !tab || !opsRole(user).can(m.ref_type === "cutting" || m.ref_type === "handout" ? "cutting" : "stock", "e")) return `${head} 틀렸으면 관리자에게 알려 주세요.`;
   return `${head} '수도회·물류 › ${tab}'에서 ${m.ref_type === "purchase" ? "'실사 조정'으로 맞춰" : "고쳐"} 주세요.`;

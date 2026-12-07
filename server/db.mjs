@@ -597,32 +597,58 @@ function addUnitColumns(db) {
       created_at   TEXT NOT NULL DEFAULT (datetime('now')),
       PRIMARY KEY (monastery_id, user_id)
     );
-    -- 실 봉사자 작업 전달: 실 봉사자(부서 봉사자 계정)가 자른 실을 적고 전달 → 관리자·리더가 받을 때 수량을 확인(받은 수량)하면 자른실 대장에 입고
-    CREATE TABLE IF NOT EXISTS cut_handins (
+    -- 실 봉사자 작업: 작업 1건 = 받은 실타래(받은 날짜 + 색마다 타래 수) + 전달 여러 번(전달한 날짜 + 색마다 자른실 개수).
+    -- 전달을 하나라도 적으면 '완료'. 관리자·리더가 전달 1번마다 받으며 색마다 수량을 확인하면 자른실 대장에 입고(ref_type 'cutdeliv')
+    CREATE TABLE IF NOT EXISTS cut_works (
       id         INTEGER PRIMARY KEY,
       user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      date       TEXT NOT NULL,
-      option_id  INTEGER REFERENCES stock_options(id) ON DELETE SET NULL,
-      raw_qty    INTEGER,
-      cut_qty    INTEGER NOT NULL,
+      recv_date  TEXT NOT NULL,
       note       TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS cut_works_user ON cut_works (user_id, recv_date);
+    -- 받은 실타래: 실타래 대장의 색(stock_options)마다 타래 수
+    CREATE TABLE IF NOT EXISTS cut_work_threads (
+      work_id   INTEGER NOT NULL REFERENCES cut_works(id) ON DELETE CASCADE,
+      option_id INTEGER NOT NULL REFERENCES stock_options(id) ON DELETE CASCADE,
+      qty       INTEGER NOT NULL,
+      PRIMARY KEY (work_id, option_id)
+    );
+    CREATE TABLE IF NOT EXISTS cut_deliveries (
+      id         INTEGER PRIMARY KEY,
+      work_id    INTEGER NOT NULL REFERENCES cut_works(id) ON DELETE CASCADE,
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      date       TEXT NOT NULL,
       status     TEXT NOT NULL DEFAULT 'sent' CHECK (status IN ('sent', 'received')),
-      recv_qty   INTEGER,
       recv_note  TEXT NOT NULL DEFAULT '',
       recv_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
       recv_at    TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
-    CREATE INDEX IF NOT EXISTS cut_handins_user ON cut_handins (user_id, date);
-    -- 우선 전달 요청: 관리자·리더가 실 봉사자에게 보냄 (그 사람이 전달하면 끝난 것으로)
-    CREATE TABLE IF NOT EXISTS cut_requests (
-      id         INTEGER PRIMARY KEY,
-      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      note       TEXT NOT NULL DEFAULT '',
-      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      done_at    TEXT
+    CREATE INDEX IF NOT EXISTS cut_deliveries_work ON cut_deliveries (work_id);
+    -- 전달한 자른실: 자른실 대장의 색마다 개수 (qty 봉사자가 적은 수 · recv_qty 받을 때 확인한 수)
+    CREATE TABLE IF NOT EXISTS cut_delivery_qty (
+      delivery_id INTEGER NOT NULL REFERENCES cut_deliveries(id) ON DELETE CASCADE,
+      option_id   INTEGER NOT NULL REFERENCES stock_options(id) ON DELETE CASCADE,
+      qty         INTEGER NOT NULL,
+      recv_qty    INTEGER,
+      PRIMARY KEY (delivery_id, option_id)
+    );
+    -- 우선 전달 요청: 관리자·리더가 실 봉사자에게 (색·수량·기한 선택). 봉사자 답 yes·no, 전달을 적으면 끝
+    CREATE TABLE IF NOT EXISTS cut_priority (
+      id          INTEGER PRIMARY KEY,
+      user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      option_id   INTEGER REFERENCES stock_options(id) ON DELETE SET NULL,
+      qty         INTEGER,
+      due_date    TEXT,
+      note        TEXT NOT NULL DEFAULT '',
+      answer      TEXT NOT NULL DEFAULT '' CHECK (answer IN ('', 'yes', 'no')),
+      answered_at TEXT,
+      created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+      done_at     TEXT
     );
     -- 실타래 검수 기준: 항목(예: 보풀) + 정상·불량 사진. 관리자·리더 봉사자가 적고, 모두 봄
     CREATE TABLE IF NOT EXISTS thread_criteria (
