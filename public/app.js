@@ -8112,21 +8112,40 @@
         del: c ? async () => { if (!confirm(`'${c.title}' 항목과 사진을 지울까요?`)) return false; d = await api(`/ops/thread-criteria/${c.id}`, { method: "DELETE" }); draw(); } : null
       });
     };
-    const panel = (c, kind) => photoPanel({ photos: c[kind].map((id) => ({ id, canDelete: d.canEdit })), url: (id) => `/ops/thread-criteria-photos/${id}`, max: 4, canAdd: d.canEdit, alt: `${c.title} ${kind === "bad" ? "불량 사례" : "정상"} 사진`,
-      empty: kind === "bad" ? "아직 불량 사례 사진이 없어요." : "아직 정상 사진이 없어요.", addText: kind === "bad" ? "불량 사진 올리기" : "정상 사진 올리기",
-      add: async (data) => { d = await api(`/ops/thread-criteria/${c.id}/photos`, { method: "POST", body: { kind, data } }); return d.items.find((x) => x.id === c.id)[kind].map((id) => ({ id, canDelete: d.canEdit })); },
-      del: async (id) => { d = await api(`/ops/thread-criteria-photos/${id}`, { method: "DELETE" }); return (d.items.find((x) => x.id === c.id)?.[kind] || []).map((x) => ({ id: x, canDelete: d.canEdit })); } });
+    // 불량·정상 두 구역: 같은 모양(옅은 빨강·초록 바탕), 사진은 2×2 정사각형 칸. 빈 칸은 점선 '+ 사진 올리기'(올릴 수 있을 때), 4장이 차면 올리기 칸은 숨김
+    const MAX = 4, KIND = { bad: { label: "불량 사례", mark: "✕" }, ok: { label: "정상", mark: "✓" } };
+    const zone = (c, kind) => {
+      const ids = c[kind], err = errorLine(), k = KIND[kind];
+      const fin = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", multiple: true, hidden: true });
+      const big = (id) => authPhotoSrc(`/ops/thread-criteria-photos/${id}`).then((u) => { if (u) window.open(u, "_blank", "noopener"); });
+      const cells = ids.map((id) => {
+        const img = h("img", { class: "tcrit__img", alt: `${c.title} ${k.label} 사진`, loading: "lazy" });
+        authPhotoSrc(`/ops/thread-criteria-photos/${id}`).then((u) => { if (u) img.src = u; });
+        return h("div", { class: "tcrit__cell" }, [h("button", { type: "button", class: "tcrit__photo", "aria-label": `${k.label} 사진 크게 보기`, onclick: () => big(id) }, img),
+          d.canEdit ? h("button", { class: "tcrit__x", type: "button", "aria-label": "사진 지우기", html: ICON.close, onclick: async () => {
+            if (!confirm("이 사진을 지울까요?")) return; try { d = await api(`/ops/thread-criteria-photos/${id}`, { method: "DELETE" }); draw(); } catch (ex) { showError(err, ex.message); } } }) : null]);
+      });
+      const add = d.canEdit && ids.length < MAX ? h("button", { type: "button", class: "tcrit__cell tcrit__add", onclick: () => fin.click() }, [icon("plus"), h("span", { text: "사진 올리기" })]) : null;
+      fin.addEventListener("change", async () => {
+        const files = [...fin.files].slice(0, MAX - ids.length); fin.value = ""; showError(err, "");
+        if (!files.length) return;
+        add.disabled = true; add.lastChild.textContent = "올리는 중…";
+        try { for (const f of files) d = await api(`/ops/thread-criteria/${c.id}/photos`, { method: "POST", body: { kind, data: await blobToBase64(await shrinkImage(f)) } }); draw(); }
+        catch (ex) { add.disabled = false; add.lastChild.textContent = "사진 올리기"; showError(err, ex.message); }
+      });
+      return h("div", { class: `tcrit__zone is-${kind}` }, [
+        h("div", { class: "tcrit__zhead" }, [h("span", { class: "tcrit__mark", "aria-hidden": "true", text: k.mark }), h("h3", { class: "tcrit__zlabel", text: k.label }), h("span", { class: "tcrit__count", text: `${ids.length}/${MAX}` })]),
+        ids.length || add ? h("div", { class: "tcrit__grid" }, [...cells, add]) : h("p", { class: "tcrit__none", text: "아직 사진이 없어요" }),
+        err, fin]);
+    };
     const draw = () => fill(box,
-      h("div", { class: "card crit-notice", role: "note" }, [icon("bell"), h("span", { text: "불량으로 보이는 실을 찾으면 사진을 찍어 리더 봉사자에게 보내 주세요. 리더 봉사자가 확인해 여기에 올려요." })]),
-      d.items.length ? h("div", { class: "stack" }, d.items.map((c) => h("section", { class: "card crit-item" }, [
-        h("div", { class: "card__head" }, [h("h2", { class: "card__title", text: c.title }), d.canEdit ? h("button", { class: "link-btn", type: "button", text: "고치기", onclick: () => edit(c) }) : null]),
-        c.body ? h("p", { class: "vol-pre", text: c.body }) : null,
-        h("div", { class: "crit-item__photos" }, [
-          h("div", { class: "crit-item__col is-bad" }, [h("h3", { class: "crit-item__label", text: "불량 사례" }), panel(c, "bad")]),
-          h("div", { class: "crit-item__col is-ok" }, [h("h3", { class: "crit-item__label", text: "정상" }), panel(c, "ok")])])
+      h("div", { class: "card crit-notice", role: "note" }, [icon("bell"), h("span", {}, [d.canEdit ? "불량으로 보이는 실 사진을 받으면 항목에 올려 주세요." : "불량으로 보이는 실을 찾으면 사진을 찍어 리더 봉사자에게 보내 주세요. 리더 봉사자가 확인해 여기에 올려요.", h("br"), h("span", { class: "small", text: "사진을 누르면 크게 보여요." })])]),
+      d.items.length ? h("div", { class: "stack" }, d.items.map((c) => h("section", { class: "card tcrit" }, [
+        h("div", { class: "tcrit__head" }, [h("h2", { class: "tcrit__title", text: c.title }), d.canEdit ? h("button", { class: "btn btn--ghost btn--sm tcrit__edit", type: "button", text: "고치기", onclick: () => edit(c) }) : null]),
+        c.body ? h("p", { class: "tcrit__desc", text: c.body }) : null,
+        h("div", { class: "tcrit__zones" }, [zone(c, "bad"), zone(c, "ok")])
       ]))) : h("div", { class: "card empty", text: d.canEdit ? "아직 올린 불량실 사진이 없어요. 아래 '항목 추가'로 보풀 같은 불량 유형을 적고 사진을 올려 주세요." : "아직 올린 불량실 사진이 없어요. 리더 봉사자가 올리면 여기에 보여요." }),
-      d.canEdit ? opsAddBtn("항목 추가", () => edit(null)) : null,
-      h("p", { class: "muted small", text: "사진을 누르면 크게 보여요." }));
+      d.canEdit ? opsAddBtn("항목 추가", () => edit(null)) : null);
     draw();
     return [box];
   }

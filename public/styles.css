@@ -2465,8 +2465,32 @@ button.tl-moved__title { cursor: pointer; }
 .mon-cover--big { width: 100%; max-width: 420px; height: auto; max-height: 260px; }
 .mon-cover-field { display: grid; gap: 8px; }
 /* 실타래 검수 기준 · 내 작업 */
-.crit-notice { display: flex; gap: 10px; align-items: flex-start; background: var(--c2-soft); border-color: color-mix(in srgb, var(--c2) 45%, var(--line)); }
+.crit-notice { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; line-height: 1.5; background: var(--c2-soft); border-color: color-mix(in srgb, var(--c2) 45%, var(--line)); }
 .crit-notice .ic { flex: none; margin-top: 2px; }
+/* 불량실 사진 모음 카드: 안쪽 여백 · 머리줄(이름 + 고치기) · 불량/정상 같은 모양 두 구역 · 2×2 정사각형 사진 칸 */
+.tcrit { padding: 16px; display: grid; gap: 10px; }
+.tcrit__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.tcrit__title { margin: 0; font-size: 17px; font-weight: 800; overflow-wrap: anywhere; min-width: 0; }
+.tcrit__edit { flex: none; }
+.tcrit__desc { margin: 0; color: var(--ink-2); font-size: 14px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.tcrit__zones { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 4px; }
+@media (min-width: 720px) { .tcrit__zones { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.tcrit__zone { --z: #c62828; display: grid; gap: 10px; align-content: start; min-width: 0; padding: 12px; border-radius: 12px; background: color-mix(in srgb, var(--z) 7%, var(--surface)); border: 1px solid color-mix(in srgb, var(--z) 22%, var(--line)); }
+.tcrit__zone.is-ok { --z: #2e7d32; }
+.tcrit__zhead { display: flex; align-items: center; gap: 8px; }
+.tcrit__mark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--z); color: #fff; font-size: 12px; font-weight: 800; flex: none; }
+.tcrit__zlabel { margin: 0; font-size: 15px; font-weight: 800; color: color-mix(in srgb, var(--z) 80%, var(--ink)); }
+.tcrit__count { margin-left: auto; font-size: 13px; font-weight: 700; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.tcrit__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tcrit__cell { position: relative; aspect-ratio: 1; min-width: 0; border-radius: 10px; }
+.tcrit__photo { display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 10px; overflow: hidden; background: var(--line); cursor: zoom-in; }
+.tcrit__img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tcrit__x { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: rgb(0 0 0 / .6); color: #fff; cursor: pointer; }
+.tcrit__x svg { width: 14px; height: 14px; }
+.tcrit__add { display: grid; place-content: center; justify-items: center; gap: 4px; padding: 8px; border: 1.5px dashed color-mix(in srgb, var(--z) 45%, var(--line)); background: color-mix(in srgb, var(--surface) 70%, transparent); color: color-mix(in srgb, var(--z) 75%, var(--ink)); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.tcrit__add svg { width: 22px; height: 22px; }
+.tcrit__add:disabled { opacity: .6; cursor: progress; }
+.tcrit__none { margin: 0; padding: 18px 12px; border: 1.5px dashed color-mix(in srgb, var(--z) 30%, var(--line)); border-radius: 10px; text-align: center; color: var(--ink-2); font-size: 14px; }
 .crit-item__photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
 .crit-item__col { display: grid; gap: 6px; align-content: start; min-width: 0; }
 .crit-item__label { margin: 0; font-size: 14px; }

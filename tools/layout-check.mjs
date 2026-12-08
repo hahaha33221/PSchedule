@@ -144,7 +144,7 @@ const DEPT = ["vhome", "alerts", "dr1", "dr2", "ds1", "ds2", "ds3", "df1", "df2"
 const OPS = ["dash", "mon", "ship-in", "ship-out", "stock", "cut", "buy", "contacts", "groups", "criteria", "duties"].map((k) => `ops/${k}`);
 const STAFF = ["today", `today/${day(1)}`, `today/${day(2)}`, `today/${day(6)}`, "dashboard", "tasks", "meetings", "memos", "projects", `projects/${pj}`, "stock", `stock/${led.ledger.id}`, "alerts", "notices", "orgchart", "contacts"];
 const RUNS = [
-  ["leader", true, TEAM], ["team", true, ["tedu1", "tedu2", "tmake2", "tins1"]], ["dept", true, DEPT], ["dept", "nav3", DEPT3], ["leader", "nav3", ["thome", "tedu1", "tmake1", "tins3", "tins5", "tissues"]],
+  ["leader", true, TEAM], ["team", true, ["tedu1", "tedu2", "tmake2", "tins1", "tthreadcrit"]], ["dept", true, DEPT], ["dept", "nav3", DEPT3], ["leader", "nav3", ["thome", "tedu1", "tmake1", "tins3", "tins5", "tissues"]],
   ["admin", true, ["alerts", "members", "org", "backup", "board", "volunteers", ...["edu", "roster", "issue", "training", "stock", "records", "inspect", "team", "wbs", "menu"].map((k) => `volunteers/${k}`), ...OPS, "ops/perms", ...STAFF.slice(0, 9)]],
   ["staff", true, [...STAFF, ...OPS.slice(0, 5)]],
   // 예전 메뉴는 없어졌지만 예전 주소는 계속 열림 (저장된 메뉴 공개 값에 nav3·steps2 가 없어도 새 메뉴)
@@ -350,6 +350,13 @@ for (const [role, steps, list] of RUNS) {
       await ev(`for (const d of document.querySelectorAll("main details")) d.open = true; 1`); await sleep(120); // 접힌 칸도 펼쳐서
       views++;
       note(key, w, await ev(FIND));
+      // 불량실 사진 모음 카드: 안쪽 여백(12px 이상), 머리줄·설명·두 구역이 카드 안, 사진 칸이 구역 안·정사각형
+      if (/thread-?crit$/.test(path)) note(`${key} 카드`, w, await ev(`[...document.querySelectorAll("main .tcrit")].flatMap((c, i) => { const r = c.getBoundingClientRect(), out = [], pl = parseFloat(getComputedStyle(c).paddingLeft);
+        if (pl < 12) out.push("카드 안 여백 " + pl + "px");
+        for (const e of c.children) { const b = e.getBoundingClientRect(); if (b.width && (b.left < r.left + 11.5 || b.right > r.right - 11.5)) out.push("카드 테두리에 붙음 " + e.className); }
+        for (const z of c.querySelectorAll(".tcrit__zone")) { const zr = z.getBoundingClientRect(); for (const e of z.querySelectorAll(".tcrit__cell, .tcrit__none, .tcrit__zhead")) { const b = e.getBoundingClientRect(); if (b.left < zr.left + 4 || b.right > zr.right - 4) out.push("구역 밖으로 " + e.className); if (e.matches(".tcrit__cell") && Math.abs(b.width - b.height) > 2) out.push("사진 칸이 정사각형이 아님"); } }
+        if (c.querySelectorAll(".tcrit__zone").length !== 2) out.push("구역 수");
+        return out; }).concat(document.querySelector("main .tcrit") ? [] : ["카드가 없음"])`));
       await shot(`${role}${sfx(steps)}-${path}-${w}`);
       // 입력 판: 이 화면의 적기·추가 단추와 첫 줄·첫 카드를 눌러 봄 (저장하지 않고 닫음)
       const pick = `(() => { const m = document.querySelector("main"); if (!m) return 0; const b = [...m.querySelectorAll("button")].filter((x) => x.getClientRects().length && !x.disabled && !x.matches(".pick-tile, .vm-card, .alert, [role=tab]") && /회의실 관리|^읽지못하는|적기|추가|등록|만들기|기록$|배분$|요청$|올리기|고치기|입력$|알려|물량 배정/.test(x.textContent.trim()) && !/지우기|모두 읽음|사진 올리기/.test(x.textContent)).slice(0, 4); const r = [...m.querySelectorAll("tr.stock-row, button.vm-card, li.stock-row")].filter((x) => x.getClientRects().length).slice(0, 2); window.__t = [...new Set([...b, ...r])]; return window.__t.length; })()`; // 다시 그려지면 단추가 바뀌므로 누를 때마다 다시 찾음
