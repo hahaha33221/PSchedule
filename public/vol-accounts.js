@@ -90,7 +90,7 @@
     const header = ["번호", "이름", "세례명", "소속", "아이디", ...(withPassword ? ["임시 비밀번호"] : []), "로그인 구분", "사이트 주소"];
     const body = rows.map((r, i) => [String(i + 1), r.name, r.baptism || "", r.affiliation || "", r.login, ...(withPassword ? [r.password || "(이미 쓰는 비밀번호)"] : []), kindLabel(r.kinds), { link: site }]);
     const guide = [
-      ["P-Schedule 봉사자 로그인 안내"],
+      ["2027 WYD 묵주만들기 봉사자 로그인 안내"],
       ["1. 사이트 주소를 눌러 엽니다."], [{ link: site }],
       ["2. '로그인 구분'에 적힌 것(팀 봉사자 또는 부서 봉사자)을 고릅니다."],
       ["3. 아이디와 따로 받은 임시 비밀번호를 적습니다. 아이디는 한글 그대로 적습니다."],

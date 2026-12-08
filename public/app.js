@@ -1,7 +1,12 @@
 (function () {
   "use strict";
 
-  const TITLE = "P-Schedule";
+  const TITLE = "2027 WYD 묵주만들기";
+  // 수도회 고정 번호 (monasteries.no): 이름·id → 번호. /api/me 와 수도회 목록에서 채움. monL(이름) = '12. 이름'
+  const MON_NO = new Map();
+  const setMonNos = (list) => { if (!list) return; MON_NO.clear(); for (const [id, no, name] of list) { MON_NO.set(name, no); MON_NO.set(id, no); } };
+  const monNo = (key) => (key == null || key === "" ? null : MON_NO.get(key) ?? null);
+  const monL = (name, id) => { const n = monNo(id) ?? monNo(name); return n && name ? `${n}. ${name}` : name || ""; };
   const API = "/api";
   const app = document.getElementById("app");
   const dialog = document.getElementById("dialog");
@@ -1489,7 +1494,7 @@
     const form = h("form", { class: "stack", novalidate: true }, [
       h("ul", { class: "import-list" }, items.slice(0, 8).map((x) => h("li", {}, [h("i", { class: `dot c${x.color}` }), h("span", { text: `${shortDate(x.startDate)} ${x.startTime || "종일"}` }), h("strong", { text: x.title })]))),
       items.length > 8 ? h("p", { class: "muted small", text: `외 ${items.length - 8}개` }) : null,
-      h("p", { class: "muted small", text: "제목·날짜·시간·장소·설명을 복사해 P-Schedule 일정으로 만들어요. 원본은 그대로 두고, 원본이 바뀌면 알려 드려요." }),
+      h("p", { class: "muted small", text: "제목·날짜·시간·장소·설명을 복사해 2027 WYD 묵주만들기 일정으로 만들어요. 원본은 그대로 두고, 원본이 바뀌면 알려 드려요." }),
       field("종류", kindSeg),
       field("팀", unitBtn, isAdmin() ? "이 팀(과 위 조직) 사람들, 참석자, 관리자가 볼 수 있어요" : "내 소속과 그 아래 팀 중에서 고를 수 있어요"),
       field("참석자", attBtn), err,
@@ -2020,7 +2025,7 @@
           inlineText(c.name, { label: "캘린더 이름", max: 30, required: true, onSave: (v) => patch(c, { name: v }) }),
           h("button", { class: "btn btn--ghost btn--sm", type: "button", onclick: (ev) => busy(ev.currentTarget, async () => { const r = await act(() => api(`/admin/calendars/${c.id}/sync`, { method: "POST" })); report(r, "다시 읽었어요."); await load(); await after(); }) }, "지금 읽기"),
           h("button", { class: "icon-btn icon-btn--xs", type: "button", "aria-label": `${c.name} 연결 끊기`, title: "연결 끊기", html: ICON.trash, onclick: async () => {
-            if (!confirm(`'${c.name}' 연결을 끊을까요? 가져온 일정이 P-Schedule 에서 사라져요 (구글 캘린더는 그대로예요).`)) return;
+            if (!confirm(`'${c.name}' 연결을 끊을까요? 가져온 일정이 2027 WYD 묵주만들기 에서 사라져요 (구글 캘린더는 그대로예요).`)) return;
             await act(() => api(`/admin/calendars/${c.id}`, { method: "DELETE" })); await load(); await after();
           } })
         ]),
@@ -2067,7 +2072,7 @@
       });
     });
     body.replaceChildren(
-      h("p", { class: "muted small", text: "구글 캘린더의 일정을 읽기 전용으로 가져와 달력·오늘 화면에 함께 보여 줘요. P-Schedule 에서 고친 내용은 구글로 가지 않아요 (한 방향)." }),
+      h("p", { class: "muted small", text: "구글 캘린더의 일정을 읽기 전용으로 가져와 달력·오늘 화면에 함께 보여 줘요. 2027 WYD 묵주만들기 에서 고친 내용은 구글로 가지 않아요 (한 방향)." }),
       list, form
     );
     try { await load(); } catch (e) { list.replaceChildren(failed(e)); }
@@ -3258,6 +3263,7 @@
 
   async function reloadTeam() {
     const me = await api("/me");
+    setMonNos(me.monNos);
     state.user = me.user; state.team = me.team; state.units = me.units || []; state.tags = me.tags; state.categories = me.categories || []; state.calendars = me.calendars || []; state.rooms = me.rooms || []; state.roomSkip = me.roomSkip || []; state.roomInfo = me.roomInfo || [];
   }
 
@@ -3679,7 +3685,7 @@
         section("check", ["맡은 할 일 ", h("span", { class: "muted", text: String(r.tasks.length) })], null, taskRows(r.tasks, { compact: true, empty: "남은 할 일이 없어요." }))
       );
     } else if (p.name) {
-      body.push(h("p", { class: "notice-box small", text: isAdmin() ? "P-Schedule 계정이 연결되지 않은 자리예요. '조직도 편집'의 계정 칸에서 연결하면 회의·할 일이 여기 보여요." : "P-Schedule 계정이 연결되지 않은 자리예요." }));
+      body.push(h("p", { class: "notice-box small", text: isAdmin() ? "2027 WYD 묵주만들기 계정이 연결되지 않은 자리예요. '조직도 편집'의 계정 칸에서 연결하면 회의·할 일이 여기 보여요." : "2027 WYD 묵주만들기 계정이 연결되지 않은 자리예요." }));
     }
     return peekFrame(head, body);
   }
@@ -3748,7 +3754,7 @@
         ]),
         ...lists,
         h("div", { class: "table-wrap" }, h("table", { class: "table ot-table" }, [
-          h("thead", {}, h("tr", {}, ["순번", "본부", "부", "팀 · 분과", "직함", "이름", "P-Schedule 계정", "비고", ""].map((t) => h("th", { text: t })))),
+          h("thead", {}, h("tr", {}, ["순번", "본부", "부", "팀 · 분과", "직함", "이름", "계정", "비고", ""].map((t) => h("th", { text: t })))),
           h("tbody", {}, out.length ? out : h("tr", {}, h("td", { colspan: "9", class: "muted empty", text: all.length ? "조건에 맞는 줄이 없어요." : "아직 조직도가 없어요. '엑셀 불러오기 · 붙여넣기'로 시작해 주세요." })))
         ])),
         h("div", { class: "ot-foot" }, [
@@ -6398,7 +6404,7 @@
       const row = (v, i) => h("tr", { class: v.date < today() ? "is-past" : null, "data-ref": `req:${v.id}` }, [
         h("td", { class: "num muted", text: String(i + 1) }),
         h("td", { class: "nowrap" }, [volDay(v.date), v.startTime ? h("small", { class: "muted", text: ` ${v.startTime}` }) : null]),
-        h("td", {}, [h("span", { text: orgOf(v) }), v.place ? h("small", { class: "muted", text: ` · ${v.place}` }) : null, ...orgTags(v), whoOf(v) ? h("small", { class: "vol-visits__who muted", text: whoOf(v) }) : null]),
+        h("td", {}, [h("span", { text: monL(orgOf(v), v.monasteryId) }), v.place ? h("small", { class: "muted", text: ` · ${v.place}` }) : null, ...orgTags(v), whoOf(v) ? h("small", { class: "vol-visits__who muted", text: whoOf(v) }) : null]),
         qtyCell(v, "qty", "요청수량"),
         qtyCell(v, "eduQty", "교육물량"),
         qtyCell(v, "threadQty", "실 출고"),
@@ -6424,7 +6430,7 @@
           sortHead([[null, "번호", "num"], ["org", "제작 수도회"], ["date", "교육일"], ["qty", "요청수량", "num"], ["thread", "실 출고", "num"], ["cross", "십자가 출고", "num"], ["moreT", "추가 전달 실", "num", "요청수량 − 실 출고"], ["moreC", "추가 전달 십자가", "num", "요청수량 − 십자가 출고"]], moreSort, draw),
           h("tbody", {}, moreRows.map((v, i) => h("tr", { class: v.qty == null && !v.sumNote ? "is-past" : null }, [
             h("td", { class: "num muted", text: String(i + 1) }),
-            h("td", {}, [h("span", { text: orgOf(v) }), v.place ? h("small", { class: "muted", text: ` · ${v.place}` }) : null, ...orgTags(v)]),
+            h("td", {}, [h("span", { text: monL(orgOf(v), v.monasteryId) }), v.place ? h("small", { class: "muted", text: ` · ${v.place}` }) : null, ...orgTags(v)]),
             h("td", { class: "nowrap", text: shortDate(v.date) }),
             v.sumNote ? noteQtyCell(v) : h("td", { class: "num", text: v.qty != null ? fmtN(v.qty) : "-" }),
             h("td", { class: "num" }, [v.threadQty != null ? fmtN(v.threadQty) : "-", movesNote(v.threadMoves)]),
@@ -6484,7 +6490,7 @@
           api(`/ops/monasteries/${m.id}/photos`).then((p) => fill(body, h("div", { class: "visit-photos" }, p.visits.filter((v) => v.photos.length).map((v) => h("div", { class: "visit-photos__day" }, [
             h("div", { class: "visit-photos__head" }, [h("strong", { text: shortDate(v.date) }), h("span", { class: "muted small", text: [v.startTime, `${v.photos.length}장`].filter(Boolean).join(" · ") })]),
             photoPanel({ photos: v.photos.map((x) => ({ id: x.id })), url: (id) => `/ops/visit-photos/${id}`, max: p.max, canAdd: false, alt: `${m.name} ${shortDate(v.date)} 방문 사진` })])))), () => { body.textContent = "사진을 불러오지 못했어요."; loaded = false; });
-        } }, [h("summary", { text: `${m.name} · ${m.days}회 방문 · ${m.n}장 (최근 ${shortDate(m.last)})` }), body]);
+        } }, [h("summary", { text: `${monL(m.name, m.id)} · ${m.days}회 방문 · ${m.n}장 (최근 ${shortDate(m.last)})` }), body]);
       }));
       fill(box, box.firstChild, r.monasteries.length ? list : h("p", { class: "muted small", text: "아직 올린 다녀온 수도회 사진이 없어요. 팀 봉사자가 교육·회수 때 올리면 여기에 수도회별로 보여요." }),
         h("p", { class: "muted small", text: "사진을 누르면 크게 보여요. 사진은 팀 봉사자와 관리자가 '수도회 확인'에서 올려요." }));
@@ -6610,7 +6616,7 @@
     destSel.addEventListener("change", sync); monSel.addEventListener("change", sync); schSel.addEventListener("change", sync); teamSel.addEventListener("change", sync);
     api("/volunteer/dest-options").then((r) => {
       d = r;
-      monSel.replaceChildren(h("option", { value: "", text: "수도원 고르기" }), ...r.monasteries.map((x) => h("option", { value: String(x.id), text: x.name })));
+      monSel.replaceChildren(h("option", { value: "", text: "수도원 고르기" }), ...r.monasteries.map((x) => h("option", { value: String(x.id), text: monL(x.name, x.id) })));
       monSel.value = m?.destMonasteryId ? String(m.destMonasteryId) : "";
       teamSel.replaceChildren(h("option", { value: "", text: "팀 봉사자 고르기" }), ...r.team.map((x) => h("option", { value: String(x.id), text: x.name })), h("option", { value: "other", text: "목록에 없음 (직접 적기)" }));
       teamSel.value = m?.destUserId && r.team.some((x) => x.id === m.destUserId) ? String(m.destUserId) : m?.dest === "team" && m?.destName ? "other" : "";
@@ -7139,14 +7145,14 @@
         return { name, list, no: Math.min(...list.map((o) => o.no)), places: uniq(list.map((o) => o.place)), helpers: uniq(list.flatMap((o) => String(o.helper || "").split(/[,·]/))),
           contact: list.map((o) => o.contact).find((c) => c && c.trim()) || "", done: list.filter((o) => o.status === "done").length, next, undated: list.some((o) => o.tableOnly),
           req: list.some((o) => o.reqQty != null) ? sum("reqQty") : null, thread: sum("threadQty"), cross: sum("crossQty"), open: sum("openInquiries") };
-      }).sort((a, b) => a.no - b.no);
+      }).sort((a, b) => (monNo(a.name) ?? 1e9) - (monNo(b.name) ?? 1e9) || a.no - b.no); // 수도회 고정 번호 순
       const pick = (name) => { qv = name; st = ""; draw(); listBox.scrollIntoView({ block: "start", behavior: "smooth" }); };
       return h("section", { class: "team-orglist" }, [
         h("div", { class: "card__head" }, [h("h2", { class: "card__title", text: "수도회 목록" }), h("span", { class: "muted small", text: `${rows.length}곳 · 줄을 누르면 아래 교육 목록에서 그 수도회만 보여요` })]),
         rows.length ? h("div", { class: "card table-wrap" }, h("table", { class: "table team-orgs team-orglist__table" }, [
           h("thead", {}, h("tr", {}, ["번호", "수도회", "장소", "연락처", "담당 봉사자", "교육", "다음 교육", "요청", "실·십자가 받음"].map((x) => h("th", { text: x })))),
           h("tbody", {}, rows.map((r) => h("tr", { class: "stock-row" + (qv === r.name ? " is-picked" : ""), tabindex: "0", title: "이 수도회의 교육만 보기", onclick: () => pick(r.name), onkeydown: (e) => { if (e.key === "Enter") pick(r.name); } }, [
-            h("td", { class: "num muted", text: String(rows.indexOf(r) + 1) }),
+            h("td", { class: "num muted", text: String(monNo(r.name) ?? "-") }),
             h("td", {}, [h("strong", { text: r.name }), r.open ? h("span", { class: "stock-tag vol-visits__tag", text: `문의 ${r.open}` }) : null]),
             h("td", { text: r.places.join(", ") || "-" }),
             h("td", { class: "team-orglist__contact", text: r.contact ? r.contact.replace(/\s*\n\s*/g, " · ") : "-" }),
@@ -7189,7 +7195,7 @@
         h("thead", {}, h("tr", {}, ["번호", "수도회", "교육일", "상태", "담당 봉사자", "요청", "실·십자가 받음", "예상 완성", "문의"].map((t) => h("th", { text: t })))),
         h("tbody", {}, shown.map((o) => h("tr", { class: "stock-row", tabindex: "0", onclick: () => orgDialog(o), onkeydown: (e) => { if (e.key === "Enter") orgDialog(o); } }, [
           h("td", { class: "num muted", text: String(o.no) }),
-          h("td", {}, [h("strong", { text: o.org }), o.place ? h("small", { class: "muted", text: ` · ${o.place}` }) : null, !o.fromForm ? h("span", { class: "stock-tag vol-visits__tag", text: "신청서 없음" }) : null]),
+          h("td", {}, [h("strong", { text: monL(o.org, o.monasteryId) }), o.place ? h("small", { class: "muted", text: ` · ${o.place}` }) : null, !o.fromForm ? h("span", { class: "stock-tag vol-visits__tag", text: "신청서 없음" }) : null]),
           h("td", { class: "nowrap" }, [o.tableOnly ? h("span", { class: "muted", text: o.fromForm ? `미정 (희망 ${shortDate(o.date)})` : "미정" }) : shortDate(o.date), o.startTime && !o.tableOnly ? h("small", { class: "muted", text: ` ${o.startTime}` }) : null]),
           h("td", {}, statusTag(TEAM_STATUS[o.status], `is-${o.status}`)),
           h("td", { text: o.helper || "-" }),
@@ -7723,7 +7729,7 @@
       const rows = inspShown();
       const esc = (raw) => { const v = /^[=+\-@\t\r]/.test(String(raw)) ? `'${raw}` : String(raw); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
       const lines = [["검수일", "묶음", "단계", "대상", "검수 수량", "샘플링", "샘플 수", ...insp.types, "불량 합계", "불량률", "불합격품 처리", "메모", "사진 수", "입력자"]];
-      for (const x of rows) lines.push([x.date, x.group, STAGE_LABEL[x.stage], x.source, x.checkedQty, x.sampled ? "예" : "", x.sampleQty ?? "", ...insp.types.map((t) => x.defects[t] || 0), x.defectTotal, rate(x.defectTotal, x.sampleQty || x.checkedQty), x.rework ? REWORK_LABEL[x.rework] : "", x.note, x.photos.length, x.author]);
+      for (const x of rows) lines.push([x.date, x.group, STAGE_LABEL[x.stage], monL(x.source), x.checkedQty, x.sampled ? "예" : "", x.sampleQty ?? "", ...insp.types.map((t) => x.defects[t] || 0), x.defectTotal, rate(x.defectTotal, x.sampleQty || x.checkedQty), x.rework ? REWORK_LABEL[x.rework] : "", x.note, x.photos.length, x.author]);
       const blob = new Blob(["\ufeff" + lines.map((r) => r.map(esc).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
       const a = h("a", { href: URL.createObjectURL(blob), download: `검수기록_${inspFilter.from || "처음"}_${inspFilter.to || today()}.csv` });
       document.body.append(a); a.click(); a.remove();
@@ -8148,7 +8154,7 @@
     const box = h("div", { class: "stack" });
     const sheet = (x, insp) => {
       const pend = f.inspections.filter((i) => (i.counted && i.defectTotal - i.rechecked > 0) || i.id === x?.inspectionId);
-      const pickI = opsSel(pend.map((i) => [i.id, `${shortDate(i.date)} · ${i.monastery || i.source || "검수"} · 불합격 대기 ${fmtN(i.defectTotal - i.rechecked)}`]), x?.inspectionId ?? insp?.id ?? "", "다시 검수할 검수 기록");
+      const pickI = opsSel(pend.map((i) => [i.id, `${shortDate(i.date)} · ${monL(i.monastery) || i.source || "검수"} · 불합격 대기 ${fmtN(i.defectTotal - i.rechecked)}`]), x?.inspectionId ?? insp?.id ?? "", "다시 검수할 검수 기록");
       const date = h("input", { type: "date", value: x?.date || today() }), n = h("input", { type: "number", min: "0", inputmode: "numeric", value: x?.checkedQty ?? "" }), fail = h("input", { type: "number", min: "0", inputmode: "numeric", value: x?.failQty ?? "" });
       const note = h("textarea", { rows: "2", maxlength: "300" }, x?.note || "");
       opsSheet(x ? "재검수 고치기" : "재검수 적기", [field("검수 기록", pickI), field("검수일", date), h("div", { class: "row2" }, [field("재검수 수량", n), field("그래도 불합격", fail, "나머지는 합격 → 패키징 대기")]), opsHint(`검수자는 적는 계정(${state.user.name})으로 남아요.`), field("비고 (선택)", note)], {
@@ -8163,9 +8169,9 @@
         f.canEdit ? h("div", { class: "actions actions--start" }, h("button", { class: "btn btn--primary btn--sm", type: "button", onclick: () => sheet(null) }, [icon("plus"), "재검수 적기"])) : null,
         key === "rosary" && f.byMonastery.some((m) => m.bad) ? h("section", { class: "stack stack--sm" }, [h("h2", { class: "card__title", text: "수도원별 불합격 현황" }), h("div", { class: "card table-wrap" }, h("table", { class: "table" }, [
           h("thead", {}, h("tr", {}, ["수도원", "검수", "불합격", "재검수", "불합격 대기"].map((t) => h("th", { text: t })))),
-          h("tbody", {}, f.byMonastery.filter((m) => m.bad).map((m) => h("tr", {}, [h("td", { text: m.monastery }), h("td", { class: "num", text: fmtN(m.checked) }), h("td", { class: "num", text: fmtN(m.bad) }), h("td", { class: "num", text: fmtN(m.rechecked) }), h("td", { class: "num", text: fmtN(m.bad - m.rechecked) })])))]))]) : null,
+          h("tbody", {}, f.byMonastery.filter((m) => m.bad).map((m) => h("tr", {}, [h("td", { text: monL(m.monastery) }), h("td", { class: "num", text: fmtN(m.checked) }), h("td", { class: "num", text: fmtN(m.bad) }), h("td", { class: "num", text: fmtN(m.rechecked) }), h("td", { class: "num", text: fmtN(m.bad - m.rechecked) })])))]))]) : null,
         h("h2", { class: "card__title", text: `불합격이 있는 검수 ${bad.length}건` }),
-        opsCards(bad, (i) => opsCard(f.canEdit && i.defectTotal - i.rechecked > 0 ? () => sheet(null, i) : null, [opsTop(`${shortDate(i.date)} · ${i.monastery || i.source || "검수"}`, `대기 ${fmtN(i.defectTotal - i.rechecked)}`), opsLine(`불합격 ${fmtN(i.defectTotal)} · 재검수 ${fmtN(i.rechecked)}${i.rework ? ` · ${REWORK_LABEL[i.rework]}` : ""}`), opsTags(i.author ? opsTag(`검수 ${i.author}`) : null)]), "불합격이 나온 검수가 없어요."),
+        opsCards(bad, (i) => opsCard(f.canEdit && i.defectTotal - i.rechecked > 0 ? () => sheet(null, i) : null, [opsTop(`${shortDate(i.date)} · ${monL(i.monastery) || i.source || "검수"}`, `대기 ${fmtN(i.defectTotal - i.rechecked)}`), opsLine(`불합격 ${fmtN(i.defectTotal)} · 재검수 ${fmtN(i.rechecked)}${i.rework ? ` · ${REWORK_LABEL[i.rework]}` : ""}`), opsTags(i.author ? opsTag(`검수 ${i.author}`) : null)]), "불합격이 나온 검수가 없어요."),
         f.rechecks.length ? h("h2", { class: "card__title", text: `재검수 기록 ${f.rechecks.length}건` }) : null,
         f.rechecks.length ? opsCards(f.rechecks, (x) => withRef(opsCard(x.canEdit ? () => sheet(x) : null, [opsTop(vmDay(x.date), `${fmtN(x.checkedQty)}개`), opsLine(`합격 ${fmtN(x.checkedQty - x.failQty)} · 불합격 ${fmtN(x.failQty)}`), opsTags(finWho(x)), x.note ? h("span", { class: "vm-card__note small", text: x.note }) : null]), `recheck:${x.id}`), "") : null);
     };
@@ -8189,7 +8195,7 @@
     const reload = async () => { f = await api(`/volunteer/fin/${key}`); draw(); };
     const sheet = async (x) => {
       dest = dest || (await api("/volunteer/dest-options"));
-      const mon = opsSel(dest.monasteries.filter((m) => m.schedules.length).map((m) => [m.id, m.name]), x?.monasteryId ?? "", "입고처 (수도원) 고르기"), sch = h("select", { "aria-label": "교육" });
+      const mon = opsSel(dest.monasteries.filter((m) => m.schedules.length).map((m) => [m.id, monL(m.name, m.id)]), x?.monasteryId ?? "", "입고처 (수도원) 고르기"), sch = h("select", { "aria-label": "교육" });
       const info = h("p", { class: "muted small" });
       const sync = () => {
         const list = dest.monasteries.find((m) => String(m.id) === mon.value)?.schedules || [], keep = sch.value || (x ? String(x.scheduleId) : "");
@@ -8216,8 +8222,8 @@
         !rosary ? opsCards(f.inRecords, (r) => withRef(opsCard(r.canEdit && f.canEdit ? () => crossSheet(r) : null, [opsTop(`${vmDay(r.date)}${r.name ? ` · ${r.name}` : ""}`, `${fmtN(r.qty)}개`), opsTags(r.author ? opsTag(`입력 ${r.author}`) : null), r.note ? h("span", { class: "vm-card__note small", text: r.note }) : null]), `fin:${r.id}`), "아직 입고 기록이 없어요.") :
         view === "mon"
           ? (f.byMonastery.length ? h("div", { class: "card table-wrap" }, h("table", { class: "table" }, [h("thead", {}, h("tr", {}, ["수도원", "입고", "검수", "검수 대기"].map((t) => h("th", { text: t })))),
-            h("tbody", {}, f.byMonastery.filter((m) => m.in || m.checked).map((m) => h("tr", {}, [h("td", { text: m.monastery }), h("td", { class: "num", text: fmtN(m.in) }), h("td", { class: "num", text: fmtN(m.checked) }), h("td", { class: "num", text: fmtN(m.in - m.checked) })])))])) : h("div", { class: "card empty", text: "아직 입고 기록이 없어요." }))
-          : opsCards(f.recovery, (x) => opsCard(f.canEdit ? () => quiet(sheet(x)) : null, [opsTop(`${vmDay(x.date)} · ${x.monastery}`, `${fmtN(x.qty)}개`), opsLine([RECOVERY_METHOD[x.method] !== "-" ? RECOVERY_METHOD[x.method] : "", x.shipmentId ? "택배 도착으로 생김" : ""].filter(Boolean).join(" · ")), opsTags(finWho(x)), x.note ? h("span", { class: "vm-card__note small", text: x.note }) : null]), "아직 입고 기록이 없어요."),
+            h("tbody", {}, f.byMonastery.filter((m) => m.in || m.checked).map((m) => h("tr", {}, [h("td", { text: monL(m.monastery) }), h("td", { class: "num", text: fmtN(m.in) }), h("td", { class: "num", text: fmtN(m.checked) }), h("td", { class: "num", text: fmtN(m.in - m.checked) })])))])) : h("div", { class: "card empty", text: "아직 입고 기록이 없어요." }))
+          : opsCards(f.recovery, (x) => opsCard(f.canEdit ? () => quiet(sheet(x)) : null, [opsTop(`${vmDay(x.date)} · ${monL(x.monastery)}`, `${fmtN(x.qty)}개`), opsLine([RECOVERY_METHOD[x.method] !== "-" ? RECOVERY_METHOD[x.method] : "", x.shipmentId ? "택배 도착으로 생김" : ""].filter(Boolean).join(" · ")), opsTags(finWho(x)), x.note ? h("span", { class: "vm-card__note small", text: x.note }) : null]), "아직 입고 기록이 없어요."),
         f.legacy.length ? h("details", { class: "card n3-old" }, [h("summary", { text: rosary ? `예전 기록 (수도회 미정) ${f.legacy.length}건 · 합계에 안 들어가요` : `예전 단계 기록 (검수완료·패키징·출고) ${f.legacy.length}건 · 합계에 안 들어가요` }),
           opsHint(rosary ? "예전 '완제품 관리'에 적은 기록이에요. 수도원을 모르는 물량이라 위 합계와 검수 대기에 넣지 않아요. 나중에 다시 적을 거면 여기서 지워도 돼요." : "예전 '제품 관리'에서 단계를 골라 적은 기록이에요. 지금은 검수·패키징·출고를 각 화면에서 적어서 여기 숫자는 합계에 넣지 않아요."),
           opsCards(f.legacy, (r) => withRef(opsCard(null, [opsTop(`${vmDay(r.date)} · ${{ in: "입고", checked: "검수완료", packed: "패키징 완료", out: "출고" }[r.stage] || "입고"}`, `${fmtN(r.qty)}개`), opsLine([r.name, r.note].filter(Boolean).join(" · ")), opsTags(r.author ? opsTag(`입력 ${r.author}`) : null),
@@ -8236,7 +8242,7 @@
     const sheet = async (x) => {
       if (rosary) mons = mons || (await api("/volunteer/dest-options")).monasteries;
       const date = h("input", { type: "date", value: x?.date || today() }), qty = h("input", { type: "number", min: "0", inputmode: "numeric", value: x?.qty ?? "" });
-      const mon = rosary ? opsSel(mons.map((m) => [m.id, m.name]), x?.monasteryId ?? "", "수도원 (선택)") : null;
+      const mon = rosary ? opsSel(mons.map((m) => [m.id, monL(m.name, m.id)]), x?.monasteryId ?? "", "수도원 (선택)") : null;
       const info = h("p", { class: "muted small" });
       const syncInfo = () => { const m = mon && f.byMonastery.find((b) => String(b.monasteryId) === mon.value); info.textContent = m ? `이 수도원: 입고 ${fmtN(m.in)} · 검수 ${fmtN(m.checked)} · 불합격 ${fmtN(m.bad)} · 패키징 ${fmtN(m.packed)} · 출고 ${fmtN(m.out)}` : pack ? `패키징 대기 ${fmtN(f.sum.waitPack)}개` : `출고 가능 ${fmtN(f.sum.canOut)}개`; };
       mon?.addEventListener("change", syncInfo); syncInfo();
@@ -8267,8 +8273,8 @@
       fill(box, ...head,
         view === "mon"
           ? h("div", { class: "card table-wrap" }, h("table", { class: "table" }, [h("thead", {}, h("tr", {}, ["수도원", "합격(검수 − 불합격)", "패키징", "출고"].map((t) => h("th", { text: t })))),
-            h("tbody", {}, f.byMonastery.filter((m) => m.checked || m.packed || m.out).map((m) => h("tr", {}, [h("td", { text: m.monastery }), h("td", { class: "num", text: fmtN(m.checked - m.bad + m.rechecked) }), h("td", { class: "num", text: fmtN(m.packed) }), h("td", { class: "num", text: fmtN(m.out) })])))]))
-          : opsCards(list, (x) => withRef(opsCard(x.canEdit ? () => quiet(sheet(x)) : null, [opsTop(`${vmDay(x.date)}${x.monastery ? ` · ${x.monastery}` : ""}`, `${fmtN(x.qty)}개`), opsLine([pack && x.insert ? `삽지 ${x.insert} ${fmtN(x.insertQty ?? x.qty)}` : "", !pack && x.dest ? `→ ${x.dest}` : ""].filter(Boolean).join(" · ")), opsTags(finWho(x)), x.note ? h("span", { class: "vm-card__note small", text: x.note }) : null]), `${pack ? "pack" : "fout"}:${x.id}`), `아직 ${label} 기록이 없어요.`));
+            h("tbody", {}, f.byMonastery.filter((m) => m.checked || m.packed || m.out).map((m) => h("tr", {}, [h("td", { text: monL(m.monastery) }), h("td", { class: "num", text: fmtN(m.checked - m.bad + m.rechecked) }), h("td", { class: "num", text: fmtN(m.packed) }), h("td", { class: "num", text: fmtN(m.out) })])))]))
+          : opsCards(list, (x) => withRef(opsCard(x.canEdit ? () => quiet(sheet(x)) : null, [opsTop(`${vmDay(x.date)}${x.monastery ? ` · ${monL(x.monastery)}` : ""}`, `${fmtN(x.qty)}개`), opsLine([pack && x.insert ? `삽지 ${x.insert} ${fmtN(x.insertQty ?? x.qty)}` : "", !pack && x.dest ? `→ ${x.dest}` : ""].filter(Boolean).join(" · ")), opsTags(finWho(x)), x.note ? h("span", { class: "vm-card__note small", text: x.note }) : null]), `${pack ? "pack" : "fout"}:${x.id}`), `아직 ${label} 기록이 없어요.`));
     };
     await draw();
     return [box];
@@ -8489,7 +8495,7 @@
     const DONE = ["edu_done", "making", "recovered", "checked"];
     // 위 칸을 누르면 아래 목록이 그 조건으로 거르고 정렬됨
     const VIEWS = {
-      all: { label: "전체 수도회", hint: "가나다순이에요.", pick: () => true, sort: byName },
+      all: { label: "전체 수도회", hint: "번호순이에요. 번호는 첫 교육일 순서로 매긴 고정 번호이고, 새 수도회는 다음 번호를 받아요.", pick: () => true, sort: (a, b) => (a.no ?? 1e9) - (b.no ?? 1e9) || byName(a, b) },
       done: { label: "교육 진행 완료", hint: "교육을 마친 뒤 단계(교육 완료·제작 중·회수 완료·검수 완료)예요. 최근 교육부터 보여요.", pick: (m) => DONE.includes(m.status), sort: (a, b) => b.lastEdu.localeCompare(a.lastEdu) || byName(a, b) },
       todo: { label: "미진행·진행 필요", hint: "아직 '등록'인 수도회예요. 교육 날짜가 가까운 곳부터 보여요.", pick: (m) => m.status === "new", sort: (a, b) => (a.nextEdu || "9").localeCompare(b.nextEdu || "9") || byName(a, b) },
       issue: { label: "문제 있음", hint: "문제가 있다고 적은 수도회예요.", pick: (m) => m.status === "issue", sort: byName },
@@ -8498,15 +8504,16 @@
     const when = (at) => { const t = new Date(`${at.replace(" ", "T")}Z`); return `${t.getMonth() + 1}/${t.getDate()} ${pad(t.getHours())}:${pad(t.getMinutes())}`; };
     const draw = () => {
       const all = d.monasteries, v = VIEWS[view];
-      const search = h("input", { type: "search", placeholder: "수도회 이름 검색", "aria-label": "수도회 검색", value: qv });
+      setMonNos(all.map((m) => [m.id, m.no, m.name])); // 추가·이름 바꾸기 뒤 다른 화면의 번호도 맞춤
+      const search = h("input", { type: "search", placeholder: "수도회 이름·번호 검색", "aria-label": "수도회 검색", value: qv });
       search.addEventListener("input", () => { qv = search.value.trim(); drawList(); });
       const listBox = h("div"), count = h("span", { class: "muted small filters__end" });
       const drawList = () => {
-        const list = all.filter((m) => v.pick(m) && (!qv || nospace(m.name).includes(nospace(qv)))).sort(v.sort);
+        const list = all.filter((m) => v.pick(m) && (!qv || nospace(m.name).includes(nospace(qv)) || String(m.no) === qv.replace(/[#.\s]/g, ""))).sort(v.sort);
         count.textContent = `${list.length}곳`;
         fill(listBox, opsCards(list, (m) => opsCard(() => edit(m), [
           m.coverAt ? monCover(m, "mon-cover mon-cover--card") : null,
-          opsTop(m.name, MON_STATUS[m.status]),
+          opsTop(monL(m.name, m.id), MON_STATUS[m.status]),
           view === "added" ? opsLine(`추가 ${when(m.addedAt)} · ${m.addedBy}`) : null,
           opsLine(`교육 ${m.visits}회 (완료 ${m.eduDone})${m.nextEdu ? ` · 다음 교육 ${shortDate(m.nextEdu)}` : ""} · 요청 ${fmtN(m.reqQty)} · 회수 ${fmtN(m.recoveredQty)} · 검수 ${fmtN(m.checkedQty)}`),
           opsTags(m.status === "issue" ? opsTag("문제 있음", "is-bad") : null, m.contactName ? opsTag(`담당 ${m.contactName}`) : null),
@@ -8604,7 +8611,7 @@
       const mname = h("input", { value: m.name, maxlength: "80", disabled: ro });
       const hist = h("div", { class: "small muted", text: "불러오는 중…" });
       api(`/ops/monasteries/${m.id}/history`).then((r) => fill(hist, r.history.length ? h("ul", { class: "mon-hist" }, r.history.map((x) => h("li", {}, [h("strong", { text: MON_STATUS[x.to] || x.to }), h("span", { class: "muted", text: ` ← ${MON_STATUS[x.from] || x.from}` }), h("div", { class: "muted", text: [when(x.at), x.who, x.reason].filter(Boolean).join(" · ") })]))) : h("p", { class: "muted small", text: "아직 바뀐 기록이 없어요. 앞으로 바뀐 것부터 남아요." })), () => { hist.textContent = "이력을 불러오지 못했어요."; });
-      opsSheet(m.name, [
+      opsSheet(monL(m.name, m.id), [
         field("수도회 이름", mname, "바꾸면 이어진 방문 일정 제목도 같이 바뀌어요"),
         h("section", { class: "mon-cover-sec" }, [h("h3", { class: "mon-cover-sec__title", text: "수도회 대표 사진" }), coverField(m)]), field("진행 상태", status), issueField, field("담당 수녀·수사", cname),
         h("div", { class: "field" }, [h("span", { class: "field__label", text: "연락처" }), phoneBox(m.phone) || h("p", { class: "small muted", text: "적은 연락처가 없어요." }), phone ? h("details", { class: "vm-extra" }, [h("summary", { text: "연락처 고치기 (리더 봉사자·관리자)" }), phone]) : null]),
@@ -8642,7 +8649,7 @@
         team && inq.length ? h("section", { class: "card vm-sum" }, [h("h2", { class: "vm-sum__name", text: "수도회에서 온 열린 문의" }), h("ul", { class: "vm-opts__list" }, inq.map((o) => h("li", { class: "small", text: `${o.org} · ${o.openInquiries}건` }))), opsHint("답은 '교육 일정·결과'에서 그 수도회를 눌러 '문의 대응 기록'에 적어요.")]) : null,
         opsSeg([["todo", `할 일 ${todo.length}`], ["all", "전체"], ["mine", "내 기록"]], view, (k) => { view = k; draw(); }),
         opsCards(list, (x) => opsCard(() => edit(x), [
-          opsTop(`${shortDate(x.date)} · ${x.target || CT_TARGET[x.targetType]}`, CT_METHOD[x.method]),
+          opsTop(`${shortDate(x.date)} · ${monL(x.target) || CT_TARGET[x.targetType]}`, CT_METHOD[x.method]),
           opsTags(opsTag(CT_TARGET[x.targetType]), x.purpose ? opsTag(CT_PURPOSE[x.purpose]) : null, x.overdue ? opsTag("기한 지남", "is-bad") : null, x.done ? opsTag("완료") : null, x.mine ? opsTag("내 기록", "is-mine") : null),
           x.content ? h("span", { class: "vm-card__note small", text: x.content }) : null,
           x.followUp ? opsLine(`후속 조치: ${x.followUp}${x.dueDate ? ` (기한 ${shortDate(x.dueDate)})` : ""}`) : null,
@@ -8658,7 +8665,7 @@
           h("label", { class: "check" }, [done, h("span", { text: "후속 조치 완료" })])], { save: async () => { d = await api(`/ops/contacts/${x.id}`, { method: "PATCH", body: { done: done.checked } }); draw(); } });
       }
       const type = opsSel(Object.entries(CT_TARGET), x?.targetType || "monastery");
-      const mon = opsSel(d.monasteries.map((m) => [m.id, m.name]), x?.monasteryId, "수도회 고르기");
+      const mon = opsSel(d.monasteries.map((m) => [m.id, monL(m.name, m.id)]), x?.monasteryId, "수도회 고르기");
       const name = h("input", { value: x?.targetName || "", maxlength: "80", placeholder: "업체·봉사자 이름" });
       const monF = field("수도회", mon), nameF = field("누구에게", name);
       const sync = () => { monF.hidden = type.value !== "monastery"; nameF.hidden = type.value === "monastery"; };
@@ -8714,7 +8721,7 @@
       });
     };
     const logCard = (x, m) => opsCard(x.canEdit ? () => logSheet(m || d.monasteries.find((y) => y.id === x.monasteryId) || { id: x.monasteryId, name: x.target }, x) : null, [
-      opsTop(`${shortDate(x.date)} · ${x.target}`, CT_METHOD[x.method]),
+      opsTop(`${shortDate(x.date)} · ${monL(x.target)}`, CT_METHOD[x.method]),
       opsTags(x.purpose ? opsTag(CT_PURPOSE[x.purpose]) : null, x.followUp && !x.done ? opsTag(x.overdue ? "기한 지남" : "후속 조치", x.overdue ? "is-bad" : "") : null, x.done ? opsTag("완료") : null, x.mine ? opsTag("내 기록", "is-mine") : null),
       x.content ? h("span", { class: "vm-card__note small vol-pre", text: x.content }) : null,
       x.followUp ? opsLine(`후속 조치: ${x.followUp}${x.dueDate ? ` (기한 ${shortDate(x.dueDate)})` : ""}`) : null,
@@ -8723,7 +8730,7 @@
     const monSheet = (m) => {
       const logs = d.logs.filter((x) => x.monasteryId === m.id);
       const picks = d.canAssign ? d.team.map((u) => [u, h("input", { type: "checkbox", checked: m.assignees.some((a) => a.id === u.id) })]) : [];
-      opsSheet(m.name, [
+      opsSheet(monL(m.name, m.id), [
         m.coverAt ? (() => { const img = h("img", { class: "mon-cover mon-cover--big", alt: `${m.name} 대표 사진` }); authPhotoSrc(`/ops/monasteries/${m.id}/cover?v=${encodeURIComponent(m.coverAt)}`).then((u) => { img.src = u; }).catch(() => img.remove()); return img; })() : null,
         h("p", { class: "small", text: [MON_STATUS[m.status], m.contactName ? `담당 수녀님 ${m.contactName}` : "", m.phone].filter(Boolean).join(" · ") }),
         d.canAssign
@@ -8747,7 +8754,7 @@
         view === "logs"
           ? opsCards(d.logs.slice(0, 50), (x) => logCard(x), "아직 수도회 문의 기록이 없어요.")
           : opsCards(list, (m) => opsCard(() => monSheet(m), [
-            opsTop(m.name, MON_STATUS[m.status] || ""),
+            opsTop(monL(m.name, m.id), MON_STATUS[m.status] || ""),
             opsTags(m.mine ? opsTag("내가 맡음", "is-mine") : null, m.openFollow ? opsTag(`후속 조치 ${m.openFollow}`, "is-bad") : null),
             opsLine(`맡은 봉사자: ${m.assignees.map((a) => a.name).join(", ") || "아직 없음"}`),
             opsLine(m.logs ? `기록 ${m.logs}건 · 마지막 ${shortDate(m.lastContact)}` : "아직 기록 없음")
@@ -8769,7 +8776,7 @@
   // 택배 카드 (이름 · 내용물 · 상대/종류 칩 · 택배사·송장 · 날짜·담당, 오른쪽 위 상태)
   const shipCard = (s, onclick) => opsCard(onclick, [
     h("span", { hidden: true, "data-ref": `ship_in:${s.id}` }),
-    h("span", { class: "ship-card__top" }, [h("strong", { class: "ship-card__name", text: s.party || SHIP_PARTY[s.partyType] }), shipBadge(s.status)]),
+    h("span", { class: "ship-card__top" }, [h("strong", { class: "ship-card__name", text: (s.partyType === "monastery" ? monL(s.party, s.monasteryId) : s.party) || SHIP_PARTY[s.partyType] }), shipBadge(s.status)]),
     opsLine([s.contents, s.qty != null ? `${fmtN(s.qty)}개` : ""].filter(Boolean).join(" · ") || "내용물 안 적음"),
     h("span", { class: "ship-card__chips" }, [
       h("span", { class: `ship-chip is-${s.partyType}`, text: SHIP_PARTY[s.partyType] }), h("span", { class: `ship-chip is-${s.partyType}` + (s.kind ? "" : " is-none"), text: shipKind(s) }),
@@ -9155,7 +9162,7 @@
         h("p", { class: "muted small", text: `아직 교육 전(등록)인 수도회 ${fmtN(d.stages.new || 0)}곳은 빠져 있어요.` })]),
       h("section", { class: "stack stack--sm" }, [h("h2", { class: "card__title", text: "수도회별 물량" }), d.monasteries.length ? h("div", { class: "card table-wrap" }, h("table", { class: "table" }, [
         h("thead", {}, h("tr", {}, ["수도회", "상태", "요청", "제작", "회수", "검수", "검수 진행", "합격률"].map((t) => h("th", { text: t })))),
-        h("tbody", {}, d.monasteries.map((m) => h("tr", {}, [h("td", {}, h("strong", { text: m.name })), h("td", {}, h("span", { class: "vm-tag" + (m.status === "issue" ? " is-bad" : ""), text: MON_STATUS[m.status] })),
+        h("tbody", {}, d.monasteries.map((m) => h("tr", {}, [h("td", {}, h("strong", { text: monL(m.name, m.id) })), h("td", {}, h("span", { class: "vm-tag" + (m.status === "issue" ? " is-bad" : ""), text: MON_STATUS[m.status] })),
           h("td", { class: "num", text: fmtN(m.req) }), h("td", { class: "num", text: fmtN(m.made) }), h("td", { class: "num", text: fmtN(m.rec) }), h("td", { class: "num", text: fmtN(m.chk) }),
           h("td", {}, h("i", { class: "ops-bar", title: pct(m.chk, m.rec) }, h("b", { style: `width:${m.rec ? Math.min(100, (m.chk / m.rec) * 100) : 0}%` }))), h("td", { class: "num", text: pct(m.pass, m.chk) })])))
       ])) : h("div", { class: "card empty", text: "교육을 마친 수도회가 아직 없어요." })]),
@@ -9918,6 +9925,7 @@
   async function boot() {
     app.replaceChildren(loading(true));
     const r = await api("/me");
+    setMonNos(r.monNos);
     state.user = r.user; state.team = r.team; state.units = r.units || []; state.tags = r.tags; state.calendars = r.calendars || []; state.rooms = r.rooms || []; state.roomSkip = r.roomSkip || []; state.roomInfo = r.roomInfo || []; state.unreadNotices = r.unreadNotices || 0;
     setCategories(r.categories);
     layout.main = null;
@@ -9937,7 +9945,7 @@
   async function pushOn() {
     if (!pushSupported()) throw new Error(isIos() && !isStandalone() ? "아이폰·아이패드는 사파리에서 '공유 → 홈 화면에 추가'로 설치한 앱에서 알림을 켤 수 있어요." : "이 브라우저는 알림을 지원하지 않아요.");
     const perm = await Notification.requestPermission();
-    if (perm !== "granted") throw new Error("알림이 허용되지 않았어요. 브라우저(앱) 설정에서 P-Schedule 알림을 허용해 주세요.");
+    if (perm !== "granted") throw new Error("알림이 허용되지 않았어요. 브라우저(앱) 설정에서 2027 WYD 묵주만들기 알림을 허용해 주세요.");
     const reg = await swReg(); await navigator.serviceWorker.ready;
     const { key } = await api("/push/key");
     let sub = await reg.pushManager.getSubscription();
@@ -10027,7 +10035,7 @@
       const prefs = await api("/push/prefs").catch(() => null);
       const perm = "Notification" in window ? Notification.permission : "unsupported";
       const state1 = !pushSupported() ? (isIos() && !isStandalone() ? "아이폰·아이패드는 홈 화면에 추가한 앱에서만 알림을 켤 수 있어요." : "이 브라우저는 알림을 지원하지 않아요.")
-        : perm === "denied" ? "이 기기에서 알림이 막혀 있어요. 브라우저(앱) 설정 → 사이트 설정 → 알림에서 P-Schedule을 허용해 주세요."
+        : perm === "denied" ? "이 기기에서 알림이 막혀 있어요. 브라우저(앱) 설정 → 사이트 설정 → 알림에서 2027 WYD 묵주만들기을 허용해 주세요."
           : sub ? "이 기기에서 알림을 받고 있어요." : "이 기기에서는 알림이 꺼져 있어요.";
       fill(box,
         h("section", { class: "stack stack--sm" }, [

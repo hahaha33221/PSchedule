@@ -1000,12 +1000,32 @@ function addOpsTables(db) {
     ["색상 차이", "굵기", "길이", "매듭", "파손·오염", "기타"].forEach((n, i) => add.run(i, n, n, n));
   }
   linkMonasteries(db);
+  addMonasteryNo(db);
   addOpsTables2(db);
   addRosaryEduTables(db);
   addFeedbackTables(db);
 }
 // DB 설계 v2 2차 (F07~F12): 보관 위치·실자르기·타래 배분·업체 구매, 입출고에 위치·원천 연결
 // stock_moves.type 은 그대로 in·out (CHECK 제약이 있고, 재고 계산이 모두 입고 − 출고라서). 위치 이동은 출고+입고 두 줄, 실사 조정은 차이만큼 입고·출고 한 줄로 쌓고 ref_type 으로 구분
+/* 수도회 고정 번호 (monasteries.no, 2026-12-08 요청): 첫 교육일 순서(같은 날이면 id 순, 교육 없는 곳은 맨 뒤)로 매긴 1~62번.
+   정렬할 때 다시 계산하지 않는 고정 값. 새 수도회는 지금 가장 큰 번호 + 1(트리거), 지워도 다른 번호는 그대로.
+   채우기는 번호가 하나도 없을 때만: 아래 표(번호 순서대로의 수도회 id, docs-out/monastery_no_20261208.json)대로, 표에 없는 수도회는 id 순으로 그 뒤 번호 */
+const MONASTERY_NO_IDS = [1, 2, 3, 4, 5, 52, 6, 7, 66, 8, 53, 10, 11, 12, 13, 14, 15, 54, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 57, 64, 28, 29, 30, 31, 32, 55, 33, 34, 35, 36, 37, 38, 56, 40, 39, 46, 41, 42, 43, 59, 65, 44, 45, 47, 48, 49, 50, 58, 51, 67];
+export function addMonasteryNo(db) {
+  if (!db.prepare("PRAGMA table_info(monasteries)").all().some((x) => x.name === "no")) db.exec("ALTER TABLE monasteries ADD COLUMN no INTEGER");
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS monasteries_no ON monasteries (no)");
+  if (!db.prepare("SELECT count(no) AS n FROM monasteries").get().n) {
+    const set = db.prepare("UPDATE monasteries SET no = ? WHERE id = ? AND no IS NULL");
+    db.exec("BEGIN");
+    try {
+      MONASTERY_NO_IDS.forEach((id, i) => set.run(i + 1, id));
+      for (const { id } of db.prepare("SELECT id FROM monasteries WHERE no IS NULL ORDER BY id").all()) db.prepare("UPDATE monasteries SET no = (SELECT coalesce(max(no), 0) + 1 FROM monasteries) WHERE id = ?").run(id);
+      db.exec("COMMIT");
+    } catch (e) { db.exec("ROLLBACK"); throw e; }
+  }
+  db.exec(`CREATE TRIGGER IF NOT EXISTS monasteries_no_new AFTER INSERT ON monasteries WHEN NEW.no IS NULL
+    BEGIN UPDATE monasteries SET no = (SELECT coalesce(max(no), 0) + 1 FROM monasteries) WHERE id = NEW.id; END`);
+}
 function addOpsTables2(db) {
   const has = (t, c) => db.prepare(`PRAGMA table_info(${t})`).all().some((x) => x.name === c);
   db.exec(`

@@ -2469,9 +2469,11 @@ function monasteriesOut(r) {
       (SELECT coalesce(sum(i.checked_qty), 0) FROM inspections i JOIN vol_schedules s ON s.id = i.schedule_id WHERE s.monastery_id = m.id) AS checked_qty,
       (SELECT c.created_at FROM monastery_covers c WHERE c.monastery_id = m.id) AS cover_at
     FROM monasteries m ORDER BY m.name`).all(today(), today());
-  return rows.map((m) => ({ id: m.id, name: m.name, shortName: m.short_name, contactName: m.contact_name, phone: r.team ? m.phone : "", address: m.address, status: m.status, issueNote: m.issue_note, note: m.note,
+  return rows.map((m) => ({ id: m.id, no: m.no, name: m.name, shortName: m.short_name, contactName: m.contact_name, phone: r.team ? m.phone : "", address: m.address, status: m.status, issueNote: m.issue_note, note: m.note,
     visits: m.visits, deletable: !m.visits && !m.other_links, eduDone: m.edu_done_n, reqQty: m.req_qty, recoveredQty: m.recovered_qty, checkedQty: m.checked_qty, nextEdu: m.next_edu || "", lastEdu: m.last_edu || "", addedBy: m.created_by ? m.added_by || "(지운 계정)" : "", addedAt: m.created_by ? m.created_at : "", updatedAt: m.updated_at, coverAt: m.cover_at || "" }));
 }
+// 수도회 고정 번호 [id, 번호, 이름]: 화면에서 이름 앞에 '12. '을 붙임 (/api/me 에 실어 보냄)
+const monNosOut = () => db.prepare("SELECT id, no, name FROM monasteries WHERE no IS NOT NULL ORDER BY no").all().map((m) => [m.id, m.no, m.name]);
 const nameOfUser = (id) => (id ? db.prepare("SELECT name FROM users WHERE id = ?").get(id)?.name || "" : "");
 function shipmentsOut(user) {
   const canShip = !!user && opsRole(user).can("shipments", "e"), canReceipt = canShip && receiptRole(user);
@@ -4405,7 +4407,7 @@ async function api(req, res, path) {
   if (path === "/api/push/test" && method === "POST") {
     const n = db.prepare("SELECT COUNT(*) AS n FROM push_subs WHERE user_id = ?").get(user.id).n;
     if (!n) return send(res, 400, { error: "이 계정에 켜 둔 알림이 없어요." });
-    notify([user.id], "P-Schedule 알림 시험", "알림이 잘 와요.", "/");
+    notify([user.id], "2027 WYD 묵주만들기 알림 시험", "알림이 잘 와요.", "/");
     return send(res, 200, { ok: true, devices: n });
   }
   // 봉사자: 내 계정 정보·비밀번호·로그아웃과 봉사자 전용 API 만. 직원 데이터(조직도·연락처·일정 등)는 입구에서 막음
@@ -4436,7 +4438,7 @@ async function api(req, res, path) {
       return send(res, 404, { error: "찾을 수 없어요." });
     } else if (path.startsWith("/api/team/")) return send(res, 403, { error: "부서 봉사자 계정으로는 볼 수 없어요." });
     if (path.startsWith("/api/volunteer/") && await volunteerRoute(req, res, user, path, method, url)) return;
-    if (path === "/api/me" && method === "GET") return send(res, 200, { user: publicUser(user), team: [], units: [], tags: [], categories: [], calendars: [], unreadNotices: unreadOf(user) });
+    if (path === "/api/me" && method === "GET") return send(res, 200, { user: publicUser(user), team: [], units: [], tags: [], categories: [], calendars: [], unreadNotices: unreadOf(user), monNos: monNosOut() });
     // 공지: 봉사자에게 공개된 것만 읽기 (댓글·작성자 이름 없음)
     if (path === "/api/notices" && method === "GET") {
       return send(res, 200, { notices: q.notices.all(user.id).filter((n) => noticeVisible(user, n)).map((n) => ({ id: n.id, title: n.title, preview: n.preview, pinned: !!n.pinned, createdAt: n.created_at, unread: !!n.unread })), unreadNotices: unreadOf(user) });
@@ -4482,7 +4484,7 @@ async function api(req, res, path) {
 
   // 화면을 그리는 데 늘 필요한 것: 나, 팀원, 태그, 분류
   if (path === "/api/me" && method === "GET") {
-    return send(res, 200, { user: publicUser(user), team: teamOut(), units: unitsOut(), tags: q.tags.all(), categories: categoriesOut(), calendars: calendarsPublic(), rooms: meetingRooms(), roomSkip: roomSkip(), roomInfo: roomInfo(), unreadNotices: unreadOf(user) });
+    return send(res, 200, { user: publicUser(user), team: teamOut(), units: unitsOut(), tags: q.tags.all(), categories: categoriesOut(), calendars: calendarsPublic(), rooms: meetingRooms(), roomSkip: roomSkip(), roomInfo: roomInfo(), monNos: monNosOut(), unreadNotices: unreadOf(user) });
   }
 
   // 비밀번호 변경 (본인)
@@ -5787,7 +5789,7 @@ createServer(async (req, res) => {
     if (!e.status) console.error(e);
   }
 }).listen(PORT, () => {
-  console.log(`P-Schedule 서버: http://localhost:${PORT}${STATIC_DIR ? " (정적 파일 포함)" : ""}`);
+  console.log(`2027 WYD 묵주만들기 서버: http://localhost:${PORT}${STATIC_DIR ? " (정적 파일 포함)" : ""}`);
   try { const had = cutLedgers().cut, l = ensureCutLedger(null); if (l && !had) console.log(`[cut] 자른실 대장을 만들었어요 (id ${l.id})`); } catch (e) { console.log(`[cut] ${e.message}`); }
 });
 // 연락 후속 조치 알림: 한 시간마다 확인 (하루 한 번만 보냄)

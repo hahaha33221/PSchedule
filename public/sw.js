@@ -1,6 +1,6 @@
 // P-Schedule 서비스 워커: 앱 설치(홈 화면·안드로이드 앱)와 알림(웹 푸시)
 // 화면·데이터는 늘 서버에서 새로 받음 (캐시는 인터넷이 끊겼을 때 첫 화면만)
-const CACHE = "ps-shell-v3";
+const CACHE = "ps-shell-v4";
 const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/rooms.js", "/vol-accounts.js", "/favicon.svg", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
@@ -32,12 +32,12 @@ async function report(stage, msg) {
 }
 self.addEventListener("push", (e) => {
   let d = {};
-  try { d = e.data ? e.data.json() : {}; } catch { d = { title: "P-Schedule", body: e.data ? e.data.text() : "" }; }
+  try { d = e.data ? e.data.json() : {}; } catch { d = { title: "2027 WYD 묵주만들기", body: e.data ? e.data.text() : "" }; }
   const opts = { body: d.body || "", tag: d.tag || undefined, renotify: !!d.tag, data: { url: d.url || "/" }, icon: "/icons/icon-192.png", badge: "/icons/badge-96.png", lang: "ko" };
   // 어떤 브라우저는 일부 옵션을 못 받아 실패함 → 기본 옵션으로 한 번 더. 알림을 못 띄우면 브라우저가 구독을 끊을 수 있음
-  e.waitUntil(self.registration.showNotification(d.title || "P-Schedule", opts)
+  e.waitUntil(self.registration.showNotification(d.title || "2027 WYD 묵주만들기", opts)
     .then(() => report("shown", `perm=${self.Notification?.permission}`))
-    .catch((err) => report("retry", `${err?.name}: ${err?.message}`).then(() => self.registration.showNotification(d.title || "P-Schedule", { body: opts.body, data: opts.data })))
+    .catch((err) => report("retry", `${err?.name}: ${err?.message}`).then(() => self.registration.showNotification(d.title || "2027 WYD 묵주만들기", { body: opts.body, data: opts.data })))
     .then(() => null, (err) => report("fail", `${err?.name}: ${err?.message} perm=${self.Notification?.permission}`)));
 });
 // 알림을 누르면 열려 있는 창으로 가서 그 화면을 열고, 없으면 새로 엶

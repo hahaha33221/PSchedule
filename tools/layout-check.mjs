@@ -288,6 +288,12 @@ const note = (key, w, list) => { for (const p of new Set(list)) { const k = `${k
   const shf = (await call("/team/shifts", "GET", null, tok.team)).shifts.find((x) => x.slot === "evening");
   sv.push(await sa(`/team/shifts/${shf?.id}/signup`, "POST", { on: true }, tok.team));
   if (sv.join() !== "201,400,400,200" || shf?.endTime !== "21:00") note("검수 봉사일 시간·구분", 0, [`${sv} · 끝 ${shf?.endTime}`]);
+  // [F] 수도회 고정 번호: 목록·/api/me 에 번호, 새 수도회는 가장 큰 번호 + 1
+  { const before = (await call("/ops/monasteries")).monasteries, max = Math.max(0, ...before.map((m) => m.no || 0));
+    const add = await call("/ops/monasteries", "POST", { name: "번호 시험 수도회" }), mine = add.monasteries?.find((m) => m.name === "번호 시험 수도회");
+    const me = await call("/me", "GET", null, tok.team), dup = new Set(before.map((m) => m.no)).size !== before.length;
+    if (before.some((m) => m.no == null) || dup || mine?.no !== max + 1 || !me.monNos?.some(([id, no]) => id === mine?.id && no === mine?.no)) note("수도회 고정 번호", 0, [`빈 번호 ${before.filter((m) => m.no == null).length} · 겹침 ${dup} · 새 번호 ${mine?.no}/${max + 1}`]);
+    /* 지운 뒤에도 번호가 그대로인 것은 DB 시험으로 확인 (여기서 지우면 '수도회 추가' 알림이 지운 기록을 가리켜 알림 검사에 걸림) */ }
   // [E] 수도회 소통: 담당은 관리자·팀 리더가 정함(팀 봉사자만), 맡은 수도회 · 문의 기록(연락 기록) · 남은 후속 조치 숫자
   const eLogs = (await call("/ops/mon-comm")).monasteries.find((m) => m.id === mid)?.logs || 0, eFollow = (await call("/ops/counts", "GET", null, tok.team)).counts.tmoncomm;
   const ea = [await sa(`/ops/monasteries/${mid}/assignees`, "PUT", { userIds: [ids.team] }, tok.team), await sa(`/ops/monasteries/${mid}/assignees`, "PUT", { userIds: [ids.dept] }, tok.leader),
