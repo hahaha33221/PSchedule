@@ -470,12 +470,18 @@
     ]);
     C.openDialog(monName(m), body);
   }
+  // 교육일자순 (기본): 교육일 → 같은 날이면 그날 교육 시작 시간 → 수도회 번호 → id. 교육일·시간이 없으면 뒤로
+  const eduKey = (m) => {
+    const times = (m.visits || []).filter((v) => v.date === m.eduDate && v.time).map((v) => v.time).sort();
+    return [m.eduDate || "9999-99-99", times[0] || "99:99", m.no ?? Infinity, m.id];
+  };
+  const byEduOrder = (a, b) => { const x = eduKey(a), y = eduKey(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; return 0; };
   function eduMons(d, reload) {
     const box = h("div", { class: "stack" });
     let first = !cache.monSeen; cache.monSeen = true;
     const draw = () => {
-      const sort = cache.monSort || "name";
-      const list = [...d.monasteries].sort(sort === "name" ? (a, b) => a.name.localeCompare(b.name, "ko") : (a, b) => (a.eduDate || "9999") < (b.eduDate || "9999") ? -1 : (a.eduDate || "9999") > (b.eduDate || "9999") ? 1 : a.name.localeCompare(b.name, "ko"));
+      const sort = cache.monSort || "date";
+      const list = [...d.monasteries].sort(sort === "name" ? (a, b) => a.name.localeCompare(b.name, "ko") : byEduOrder);
       const run = list.filter((m) => m.state === "run").length;
       box.replaceChildren(
         h("div", { class: "vs-toolbar" }, [h("div", { class: "vs-seg" }, [["name", "가나다순"], ["date", "교육일자순"]].map(([k, label]) => h("button", { type: "button", class: "vs-seg__btn" + (k === sort ? " is-on" : ""), "aria-pressed": String(k === sort), text: label, onclick: () => { cache.monSort = k; draw(); } }))),
