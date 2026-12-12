@@ -167,12 +167,12 @@
   }
 
   /* ---------- 홈 (위에서부터): 다가오는 검수 일정 → 캘린더(교육 일정·검수 일정·택배, 날짜를 누르면 그날 것) → 검수 현황 → 택배 현황 ---------- */
-  /* ---------- 홈 맨 위 '내 프로필': 내 역할(실 / 교육·검수 / 공통)과 내가 볼 페이지 안내 (메뉴는 숨기지 않음) ---------- */
+  /* ---------- 홈 맨 위 '내 프로필': 내 역할(실 / 교육·검수 / 대표)과 내가 볼 페이지 안내 (메뉴는 숨기지 않음) ---------- */
   // 캐릭터 그림: public/vs-profile/{thread,edu,all}-{240,480}.webp (원본 '내프로필_예시이미지.pdf' 안 그림을 그대로 꺼내 줄임, 배경 투명)
   const ROLES = {
     thread: { tag: "실", who: "실 봉사자", must: "실, 소통", skip: "교육, 검수" },
     edu: { tag: "교육·검수", who: "교육·검수 봉사자", must: "홈, 교육, 검수, 소통", skip: "실" },
-    all: { tag: "실·교육·검수", who: "공통 봉사자" }
+    all: { tag: "실·교육·검수", who: "대표 봉사자" }
   };
   function profileCard(d) {
     const r = ROLES[d.me?.role] || ROLES.all, key = "vs.profileOpen";
@@ -198,7 +198,7 @@
   async function rolesDialog() {
     const { users } = await C.api("/vs/roles");
     const list = h("ul", { class: "vs-roles" }, users.map((u) => {
-      const sel = h("select", { class: "input", "aria-label": `${u.name} 역할` }, Object.entries(ROLES).map(([k, v]) => h("option", { value: k, text: k === "all" ? "공통" : v.tag, selected: k === u.role ? true : null })));
+      const sel = h("select", { class: "input", "aria-label": `${u.name} 역할` }, Object.entries(ROLES).map(([k, v]) => h("option", { value: k, text: k === "all" ? "대표" : v.tag, selected: k === u.role ? true : null })));
       sel.addEventListener("change", async () => { sel.disabled = true; try { await C.api(`/vs/roles/${u.id}`, { method: "PUT", body: { role: sel.value } }); C.toast(`${u.name} 님: ${sel.selectedOptions[0].textContent}`); } catch (e) { C.toast(e.message); } finally { sel.disabled = false; } });
       return h("li", { class: "vs-roles__row" }, [h("span", { text: u.name }), sel]);
     }));

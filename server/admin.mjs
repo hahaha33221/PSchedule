@@ -17,7 +17,7 @@
  *   node server/admin.mjs vs-inspectors                      검수 결과 입력 목록
  *   node server/admin.mjs vs-inspector-add <아이디|#id>       검수 결과 입력 목록에 넣기 (#26 처럼 계정 번호도 됨)
  *   node server/admin.mjs vs-inspector-remove <아이디|#id>    검수 결과 입력 목록에서 빼기
- *   node server/admin.mjs vs-role [<아이디|#id> 실|교육검수|공통]  팀 봉사자 역할(내 프로필) 보기·정하기 (기본 공통)
+ *   node server/admin.mjs vs-role [<아이디|#id> 실|교육검수|대표]  팀 봉사자 역할(내 프로필) 보기·정하기 (기본 대표, 예전 이름 공통도 받음)
  *   node server/admin.mjs vs-site on|off                     새 봉사자 화면 켜기·끄기 (off 면 예전 봉사자 화면)
  *   node server/admin.mjs vs-mon-import [--dry] [--add] < mon.json  수도회별 교육봉사 자료 비교·채우기 (tools/mon-xlsx-to-json.py 로 만든 JSON)
  *     비교: 이름이 같은 수도회의 교육일(첫 교육 일정)·배당물량(일정 수량 합)·주소 차이, 엑셀에만 / DB 에만 있는 수도회
@@ -340,11 +340,11 @@ switch (cmd) {
   }
   case "vs-role": {
     db.exec("CREATE TABLE IF NOT EXISTS vs_roles (user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, role TEXT NOT NULL CHECK (role IN ('thread', 'edu', 'all')), updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')))");
-    const NAME = { thread: "실", edu: "교육·검수", all: "공통" }, KEY = { 실: "thread", 교육검수: "edu", "교육·검수": "edu", 공통: "all", thread: "thread", edu: "edu", all: "all" };
+    const NAME = { thread: "실", edu: "교육·검수", all: "대표" }, KEY = { 실: "thread", 교육검수: "edu", "교육·검수": "edu", 대표: "all", 공통: "all", thread: "thread", edu: "edu", all: "all" };
     if (args.length) {
       const login = String(args[0]).normalize("NFC").trim().toLowerCase(), role = KEY[String(args[1] || "").normalize("NFC").trim()];
       const user = /^#\d+$/.test(login) ? db.prepare("SELECT id, name, login, volunteer, vol_kind FROM users WHERE id = ?").get(Number(login.slice(1))) : db.prepare("SELECT id, name, login, volunteer, vol_kind FROM users WHERE login = ?").get(login);
-      if (!user || !role) { console.error("사용법: vs-role <아이디|#계정번호> 실|교육검수|공통"); process.exit(1); }
+      if (!user || !role) { console.error("사용법: vs-role <아이디|#계정번호> 실|교육검수|대표"); process.exit(1); }
       if (!user.volunteer || !["team", "both"].includes(user.vol_kind)) { console.error(`${user.name} (${user.login}) 은 팀 봉사자가 아니에요.`); process.exit(1); }
       db.prepare("INSERT INTO vs_roles (user_id, role) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET role = excluded.role, updated_at = datetime('now')").run(user.id, role);
       console.log(`${user.name} (${user.login}) → ${NAME[role]}`);

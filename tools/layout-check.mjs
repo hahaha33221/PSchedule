@@ -420,7 +420,7 @@ let MIDNAME = "";
 if (!ROLE || ROLE.startsWith("vs")) {
   await call("/vs/site", "PUT", { on: true });
   await call("/vs/admins", "PUT", { logins: ["lc-lead"] });
-  await call(`/vs/roles/${ids.team}`, "PUT", { role: "edu" }, tok.leader); // 내 프로필: 팀 봉사자 = 교육·검수, 리더는 기본(공통)
+  await call(`/vs/roles/${ids.team}`, "PUT", { role: "edu" }, tok.leader); // 내 프로필: 팀 봉사자 = 교육·검수, 리더는 기본(대표)
   await call("/vs/inspectors", "PUT", { logins: ["lc-lead"] });
   const A = tok.leader, V = tok.team;
   for (const [d, k, t] of [[0, "edu", "묵주 교육 (아주 긴 제목의 시험 교육 일정 이름이 좁은 칸에서 잘리는지)"], [3, "thread", "실 자르기"], [4, "inspect", "검수 봉사"]]) await post("/vs/events", { date: day(d), kind: k, title: t, detail: "10:00~12:00\n인원 10명\n준비물: 가위, 실" }, A);

@@ -136,7 +136,7 @@ export function addVsTables(db) {
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     -- 검수 기준 항목별 예시 사진 (item = 기준 줄 번호)
-    CREATE TABLE IF NOT EXISTS vs_roles (       -- 내 프로필: 팀 봉사자 역할 (없으면 공통)
+    CREATE TABLE IF NOT EXISTS vs_roles (       -- 내 프로필: 팀 봉사자 역할 (없으면 대표)
       user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       role       TEXT NOT NULL CHECK (role IN ('thread', 'edu', 'all')),
       updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -198,7 +198,7 @@ export function createVsite(db, h) {
   // 검수 결과 입력 목록 (settings vs_inspectors = 계정 id 배열, 관리자 목록과 따로)
   const inspectorIds = () => { try { const v = JSON.parse(setting("vs_inspectors") || "[]"); return Array.isArray(v) ? v.filter(Number.isInteger) : []; } catch { return []; } };
   const isInspector = (u) => !!u && inspectorIds().includes(u.id);
-  // 내 프로필 역할: thread 실 / edu 교육·검수 / all 공통 (기본)
+  // 내 프로필 역할: thread 실 / edu 교육·검수 / all 대표 (기본)
   const roleOf = (id) => db.prepare("SELECT role FROM vs_roles WHERE user_id = ?").get(id)?.role || "all";
   const teamUsers = () => db.prepare("SELECT u.id, u.name, u.login, COALESCE(r.role, 'all') AS role FROM users u LEFT JOIN vs_roles r ON r.user_id = u.id WHERE u.volunteer = 1 AND u.vol_kind IN ('team', 'both') ORDER BY u.name, u.id").all();
   const siteOn = () => setting("vs_site") !== "0";
