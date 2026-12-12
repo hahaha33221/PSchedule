@@ -257,7 +257,7 @@
         a.photos.length ? h("div", { class: "vs-strip" }, a.photos.map((pid, i) => h("div", { class: "vs-strip__item" }, [photoImg(`/vs/photo/album/${pid}`, `${md(a.date)} 사진 ${i + 1}`, "vs-strip__img"), C.admin ? h("button", { type: "button", class: "vs-x", "aria-label": "이 사진 지우기", text: "✕", onclick: () => askDelete("사진", `/vs/album-photos/${pid}`, reload) }) : null]))) : h("p", { class: "vs-muted", text: "사진이 없어요." })
       ]))) : empty("아직 올린 사진이 없어요.")]);
   }
-  const monForm = (m, reload) => formDialog(m ? "수도회 고치기" : "수도회 추가", [
+  const monForm = (m, reload) => formDialog(m ? `수도회 고치기${m.no != null ? ` (${m.no}번)` : ""}` : "수도회 추가", [
     { key: "name", label: "수도회명", value: m?.name || "", required: true, max: 80 },
     { key: "state", label: "상태", type: "select", options: [["run", "진행"], ["wait", "대기"]], value: m?.state || "wait" },
     { key: "eduDate", label: "교육일", type: "date", value: m?.eduDate || "" },
@@ -281,7 +281,7 @@
           const on = open.has(m.id);
           return h("li", { class: `vs-mon vs-mon--${m.state}` + (on ? " is-open" : "") }, [
             h("button", { type: "button", class: "vs-mon__row", "aria-expanded": String(on), onclick: () => { on ? open.delete(m.id) : open.add(m.id); draw(); } }, [
-              h("span", { class: "vs-mon__name", text: m.name }),
+              h("span", { class: "vs-mon__name", text: m.no != null ? `${m.no}. ${m.name}` : m.name }), // 고정 번호
               h("span", { class: "vs-mon__cell", "data-label": "교육일", text: m.eduDate ? md(m.eduDate) : "-" }),
               h("span", { class: "vs-mon__cell vs-mon__state", "data-label": "상태", text: m.state === "run" ? "진행" : "대기" }),
               h("span", { class: "vs-mon__cell", "data-label": "묵주", text: num(m.qty) })

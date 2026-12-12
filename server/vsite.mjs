@@ -136,6 +136,8 @@ export const RULE_DEFAULT = {
   ].join("\n")
 };
 
+// 수도회 고정 번호 (monasteries.no): 화면에는 '12. 수도회명'
+const monLabel = (no, name) => (name ? (no != null ? `${no}. ${name}` : name) : "");
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const str = (v, max = 500) => String(v ?? "").normalize("NFC").trim().slice(0, max);
 const int = (v, label, bad, opt) => {
@@ -194,9 +196,9 @@ export function createVsite(db, h) {
   const events = () => {
     const own = db.prepare("SELECT id, date, kind, title, detail FROM vs_events ORDER BY date, id").all().map((e) => ({ ...e, src: "vs" }));
     // 기존 교육 일정(수도회 방문)은 보기만: 고치기는 직원 화면에서
-    const edu = db.prepare(`SELECT s.id, s.date, s.title, s.start_time, s.end_time, s.place, s.note, m.name AS mon FROM vol_schedules s LEFT JOIN monasteries m ON m.id = s.monastery_id
+    const edu = db.prepare(`SELECT s.id, s.date, s.title, s.start_time, s.end_time, s.place, s.note, m.name AS mon, m.no AS mon_no FROM vol_schedules s LEFT JOIN monasteries m ON m.id = s.monastery_id
       WHERE s.monastery_id IS NOT NULL AND s.table_only = 0 AND s.date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' ORDER BY s.date`).all()
-      .map((s) => ({ id: s.id, date: s.date, kind: "edu", title: s.mon ? `${s.mon} 교육` : s.title, detail: [s.start_time && `${s.start_time}${s.end_time ? `~${s.end_time}` : ""}`, s.place, s.note].filter(Boolean).join(" · "), src: "sched" }));
+      .map((s) => ({ id: s.id, date: s.date, kind: "edu", title: s.mon ? `${monLabel(s.mon_no, s.mon)} 교육` : s.title, detail: [s.start_time && `${s.start_time}${s.end_time ? `~${s.end_time}` : ""}`, s.place, s.note].filter(Boolean).join(" · "), src: "sched" }));
     return [...own, ...edu].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   };
   const attendAll = () => {
@@ -205,9 +207,9 @@ export function createVsite(db, h) {
     return by;
   };
   const shipRows = () => db.prepare(`SELECT s.id, s.direction, s.monastery_id, s.party_name, s.contents, s.qty, s.note, s.status,
-      COALESCE(CASE WHEN s.direction = 'in' THEN s.arrived_date ELSE s.sent_date END, s.sent_date, s.arrived_date, substr(s.created_at, 1, 10)) AS date, m.name AS mon
+      COALESCE(CASE WHEN s.direction = 'in' THEN s.arrived_date ELSE s.sent_date END, s.sent_date, s.arrived_date, substr(s.created_at, 1, 10)) AS date, m.name AS mon, m.no AS mon_no
     FROM shipments s LEFT JOIN monasteries m ON m.id = s.monastery_id ORDER BY date DESC, s.id DESC`).all()
-    .map((s) => ({ id: s.id, dir: s.direction, date: s.date, monasteryId: s.monastery_id ?? null, party: s.mon || s.party_name || "", contents: s.contents, qty: s.qty ?? null, note: s.note }));
+    .map((s) => ({ id: s.id, dir: s.direction, date: s.date, monasteryId: s.monastery_id ?? null, party: monLabel(s.mon_no, s.mon) || s.party_name || "", contents: s.contents, qty: s.qty ?? null, note: s.note }));
   const boardRows = (user, admin) => db.prepare(`SELECT b.id, b.title, b.body, b.secret, b.created_by, b.created_at, u.name AS author FROM board_posts b LEFT JOIN users u ON u.id = b.created_by ORDER BY b.created_at DESC, b.id DESC`).all()
     .filter((b) => !b.secret || b.created_by === user.id || admin)
     .map((b) => ({ id: b.id, name: b.author || "", body: [b.title, b.body].filter(Boolean).join("\n"), at: b.created_at, src: "board" }));
@@ -241,7 +243,8 @@ export function createVsite(db, h) {
     inspect: () => ({
       rule: rule("inspect"),
       monasteries: monRows().map((m) => ({ id: m.id, no: m.no ?? null, name: m.name })),
-      records: db.prepare("SELECT i.id, i.date, i.monastery_id AS monasteryId, m.name AS mon, i.recv, i.pass, i.fail, i.note FROM vs_inspections i LEFT JOIN monasteries m ON m.id = i.monastery_id ORDER BY i.date DESC, i.id DESC").all(),
+      records: db.prepare("SELECT i.id, i.date, i.monastery_id AS monasteryId, m.name AS mon, m.no AS mon_no, i.recv, i.pass, i.fail, i.note FROM vs_inspections i LEFT JOIN monasteries m ON m.id = i.monastery_id ORDER BY i.date DESC, i.id DESC").all()
+        .map(({ mon_no, ...r }) => ({ ...r, mon: monLabel(mon_no, r.mon) })),
       ship: shipRows(),
       handovers: db.prepare("SELECT id, date, person, kind, item, qty, note FROM vs_handovers ORDER BY date DESC, id DESC").all()
     }),

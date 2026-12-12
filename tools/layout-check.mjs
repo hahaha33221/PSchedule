@@ -464,6 +464,9 @@ if (!ROLE || ROLE.startsWith("vs")) {
         if (w < 768 && m.heads) bad.push("휴대폰인데 표 머리글이 보여요 (카드가 아님)");
         if (role !== "dept" && m.edit) bad.push(`보기만 하는 계정에 입력 단추 ${m.edit}개`);
         if (m.title !== "2027 WYD 묵주만들기 봉사자") bad.push(`제목 '${m.title}'`);
+        // 수도회 고정 번호: 목록·검수 기록·택배의 수도회 이름은 '12. 수도회명'
+        if (/edu\/mon|inspect\/(records|ship)/.test(path)) { const names = await ev(`[...document.querySelectorAll(".vs-mon__name, .vs-table td[data-label='수도회'], .vs-table td[data-label='수도회·보낸 곳']")].map((e) => e.innerText.trim()).filter((t) => t && t !== "-" && !/업체/.test(t))`);
+          const no = names.filter((t) => !/^\d+\. /.test(t)); if (!names.length || no.length) bad.push(`번호 없는 수도회 ${no.slice(0, 2).join(", ") || "(목록 없음)"}`); }
         note(key, w, bad);
         await shot(`${label}-${path.replace(/\//g, "_")}-${w}`);
         // 관리자: 입력 창을 열어 보기 (저장하지 않음)
