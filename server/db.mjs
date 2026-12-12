@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { htmlToText } from "./ical.mjs";
 import { addEventEditTables } from "./event-edits.mjs";
 import { addEventSourceColumns } from "./event-source.mjs";
+import { addVsTables } from "./vsite.mjs";
 
 export function openDb(file) {
   mkdirSync(dirname(file), { recursive: true });
@@ -259,6 +260,7 @@ export function openDb(file) {
   addOpsTables(db);
   addEventEditTables(db);
   addEventSourceColumns(db);
+  addVsTables(db); // 봉사자 사이트 개편 (server/vsite.mjs)
   return db;
 }
 

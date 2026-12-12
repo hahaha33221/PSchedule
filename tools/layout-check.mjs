@@ -35,6 +35,7 @@ const call = async (path, method = "GET", body, token = admin) => {
 };
 const post = (p, b, t) => call(p, "POST", b, t);
 admin = (await (await fetch(`${B}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ login: "master", password: "layout-check-1" }) })).json()).token;
+await call("/vs/site", "PUT", { on: false }); // 예전 봉사자 화면부터 검사하고, 맨 끝에 새 봉사자 화면(개편)을 켜서 검사
 
 /* ---- 지어낸 자료 (긴 이름·큰 수) ---- */
 const LONG = "아주긴이름의거룩한시험수도자매공동체서울관구분원", PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -413,6 +414,87 @@ for (const [role, steps, list] of RUNS) {
         await ev(`location.hash = "#/${from}"; 1`); await settle(); const at = await ev("location.hash"); if (at !== `#/${to}`) bad.push(`#/${from} → ${at}`); }
       note(`${role}${tag(steps)} 숨긴 화면 주소`, 360, bad); } }
 }
+/* ---- 봉사자 사이트 개편 (#/vs): 새 화면을 켜고 관리자 목록 계정(lc-dept)·보기만 하는 봉사자(lc-team)·직원 관리자 ---- */
+if (!ROLE || ROLE.startsWith("vs")) {
+  await call("/vs/site", "PUT", { on: true });
+  await call("/vs/admins", "PUT", { logins: ["lc-dept"] });
+  const A = tok.dept, V = tok.team;
+  for (const [d, k, t] of [[0, "edu", "묵주 교육 (아주 긴 제목의 시험 교육 일정 이름이 좁은 칸에서 잘리는지)"], [3, "thread", "실 자르기"], [4, "inspect", "검수 봉사"]]) await post("/vs/events", { date: day(d), kind: k, title: t, detail: "10:00~12:00\n인원 10명\n준비물: 가위, 실" }, A);
+  await post("/vs/supply", { date: day(-1), person: "봉사자 긴 이름 시험", skeins: 12345, note: "택배로 받음 아주 긴 비고 글자 시험" }, A);
+  await post("/vs/cut", { date: day(-1), person: "봉사자 긴 이름 시험", qty: 1234, state: "hard", note: "점 있는 실 따로" }, A);
+  await post("/vs/inspections", { date: day(-1), monasteryId: mid, recv: 1000, pass: 900, fail: 100, note: "매듭 느슨함" }, A);
+  await post("/vs/ship", { date: day(-1), dir: "out", party: "외부 업체 아주 긴 이름", contents: "실·십자가 발송", qty: 50 }, A);
+  await post("/vs/handovers", { date: day(-1), person: "봉사자 긴 이름 시험", kind: "return", item: "타래실", qty: 5 }, A);
+  await post("/vs/notices", { title: "새 화면 안내 공지 제목이 길면", body: "내용", pinned: true }, A);
+  await post("/vs/defects", { date: day(-1), note: "점이 있는 실", data: PNG }, A);
+  const al = (await post("/vs/albums", { date: day(-5), note: LONG }, A)).id;
+  for (let i = 0; i < 3; i++) await post(`/vs/albums/${al}/photos`, { data: PNG }, A);
+  for (const k of ["opinion", "thread", "mon"]) await post(`/vs/posts/${k}`, { body: `${LONG} 글 내용\n둘째 줄` }, V);
+  // 봉사자: 예전 API 는 막힘(연락처가 나가지 않게), 입력은 403, 참석·글쓰기는 됨. 직원 관리자도 목록에 없으면 입력 403
+  const st = async (path, method = "GET", body, token) => (await fetch(`${B}/api${path}`, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined })).status;
+  const got = [await st("/ops/monasteries", "GET", null, V), await st("/board", "POST", { title: "x" }, V), await st("/vs/events", "POST", { date: day(0), kind: "edu", title: "x" }, V), await st("/vs/events", "POST", { date: day(0), kind: "edu", title: "x" }, admin), await st("/vs/attend", "POST", { date: "2026-12-13" }, V), await st("/vs/attend", "POST", { date: "2026-12-13" }, V), await st("/vs/edu", "GET", null, V), await st("/vs/edu", "GET", null, tok.staff)].join(",");
+  if (got !== "403,403,403,403,200,200,200,403") note("vs API 권한", 0, [got]);
+  const edu = await call("/vs/edu", "GET", null, V);
+  if (JSON.stringify(edu).match(/02-0000-0000|담당자 시험 이름/)) note("vs 연락처", 0, ["수도회 연락처가 응답에 있어요"]);
+  const VS = ["vs", "vs/edu/cal", "vs/edu/photos", "vs/edu/mon", "vs/thread/rule", "vs/thread/supply", "vs/thread/cut", "vs/thread/defect", "vs/thread/talk", "vs/inspect/rule", "vs/inspect/records", "vs/inspect/ship", "vs/inspect/hand", "vs/comm/notice", "vs/comm/opinion", "vs/comm/mon"];
+  for (const [role, label] of [["dept", "vsadmin"], ["team", "vs"], ["admin", "vsstaff"]]) {
+    if (ROLE && ROLE !== label) continue;
+    await cdp("Page.navigate", { url: `${B}/manifest.webmanifest` }); await sleep(150);
+    await ev(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem("ps.token", ${JSON.stringify(tok[role])}); 1`);
+    for (const w of WIDTHS) {
+      await cdp("Emulation.setDeviceMetricsOverride", { width: w, height: w < 600 ? 800 : 900, deviceScaleFactor: 1, mobile: w < 600 });
+      await cdp("Page.navigate", { url: `${B}/#/vs` }); await sleep(600);
+      for (const path of VS) {
+        const key = `${label} ${path}`;
+        if (ONLY && !key.includes(ONLY)) continue;
+        await ev(`location.hash = "#/${path}"; document.querySelector(".push-ask")?.remove(); 1`); await settle(); await sleep(150);
+        if (path === "vs/edu/mon") await ev(`document.querySelector(".vs-mon__row")?.click(); 1`);
+        if (path === "vs/edu/cal") await ev(`document.querySelector(".vs-cal__cell.has-ev")?.click(); 1`);
+        await sleep(120);
+        views++;
+        const bad = await ev(FIND);
+        // 휴대폰: 아래 고정 탭바 5개(홈·교육·실·검수·소통), 표는 카드(머리글 숨김). 넓은 화면: 위 탭(고정 아님). 보기만 하는 봉사자에게는 입력·고치기·지우기 단추가 없음
+        const m = await ev(`(() => { const n = document.querySelector(".vs-nav"), cs = n && getComputedStyle(n), L = [...document.querySelectorAll(".vs-nav__link")].filter((e) => e.getClientRects().length).map((e) => e.innerText.trim());
+          const heads = [...document.querySelectorAll(".vs-table thead")].filter((e) => e.getClientRects().length).length;
+          const edit = [...document.querySelectorAll("main button")].filter((b) => b.getClientRects().length && /추가|올리기$|고치기|지우기/.test(b.textContent) && !b.closest(".vs-write")).length;
+          const title = document.querySelector(".vs-top__brand")?.innerText.trim();
+          return { fixed: cs?.position === "fixed", bottom: n ? Math.round(innerHeight - n.getBoundingClientRect().bottom) : -1, links: L.join(","), heads, edit, title }; })()`);
+        if (w < 768 && (!m.fixed || m.bottom > 1 || m.links !== "홈,교육,실,검수,소통")) bad.push(`아래 탭바 ${m.fixed ? "" : "고정 아님 "}${m.links}`);
+        if (w >= 768 && m.fixed) bad.push("넓은 화면인데 탭바가 아래에 고정");
+        if (w < 768 && m.heads) bad.push("휴대폰인데 표 머리글이 보여요 (카드가 아님)");
+        if (role !== "dept" && m.edit) bad.push(`보기만 하는 계정에 입력 단추 ${m.edit}개`);
+        if (m.title !== "2027 WYD 묵주만들기 봉사자") bad.push(`제목 '${m.title}'`);
+        note(key, w, bad);
+        await shot(`${label}-${path.replace(/\//g, "_")}-${w}`);
+        // 관리자: 입력 창을 열어 보기 (저장하지 않음)
+        if (role === "dept") {
+          const n = await ev(`(window.__t = [...document.querySelectorAll("main button")].filter((b) => b.getClientRects().length && /^\\+ |^고치기$/.test(b.textContent.trim())).slice(0, 2)).length`);
+          for (let i = 0; i < n; i++) {
+            const label2 = await ev(`(() => { const t = window.__t[${i}]; if (!t?.isConnected) return ""; t.click(); return t.textContent.trim().slice(0, 14); })()`);
+            await sleep(160);
+            if (await ev(`!!document.querySelector("dialog[open]")`)) { dialogs++; note(`${key} › '${label2}'`, w, await ev(FIND)); await shot(`${label}-${path.replace(/\//g, "_")}-${w}-창${i}`); }
+            await ev(`document.querySelector("dialog[open]")?.close(); 1`); await sleep(60);
+          }
+        }
+      }
+    }
+    // 봉사자: 예전 주소는 새 홈(#/vs)으로
+    if (!ONLY && role !== "admin") { const bad = []; for (const g of ["thome", "vhome", "tedu2", "n3-thread-crit", "alerts"]) { await ev(`location.hash = "#/${g}"; 1`); await sleep(500); const at = await ev("location.hash"); if (at !== "#/vs") bad.push(`#/${g} → ${at}`); } note(`${label} 예전 주소`, 360, bad); }
+  }
+  // 참석 체크: 로그인 이름으로 참석 → 명단·인원 → 다시 누르면 취소 (휴대폰)
+  if (!ONLY && !ROLE) {
+    await cdp("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+    await cdp("Page.navigate", { url: `${B}/manifest.webmanifest` }); await sleep(150);
+    await ev(`localStorage.clear(); localStorage.setItem("ps.token", ${JSON.stringify(tok.team)}); 1`);
+    await cdp("Page.navigate", { url: `${B}/#/vs` }); await sleep(900); await settle();
+    const r1 = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); const day = [...document.querySelectorAll(".vs-daybtn:not(.is-past)")][0]; if (!day) return "봉사일 없음"; day.click(); await s(100);
+      const before = document.querySelector(".vs-day__count").textContent; document.querySelector(".vs-attend-btn").click(); await s(700);
+      const mid = document.querySelector(".vs-day__count").textContent, named = [...document.querySelectorAll(".vs-name")].some((e) => e.textContent === "팀봉사자시험"); document.querySelector(".vs-attend-btn").click(); await s(700);
+      return [before, mid, named, document.querySelector(".vs-day__count").textContent].join("/"); })()`);
+    if (r1 !== "참석 0명/참석 1명/true/참석 0명") note("vs 참석 체크", 360, [r1]);
+  }
+}
+
 for (const e of new Set(errors)) console.log(`오류 │ ${e.split("\n").slice(0, 2).join(" ")}`);
 for (const [k, w] of problems) console.log(`${k} │ ${[...new Set(w)].join("·")}px`);
 console.log(`화면 ${views}번, 입력 판 ${dialogs}번, 알림 ${clicks}번 확인 · 문제 ${problems.size}가지${errors.length ? ` · 스크립트 오류 ${new Set(errors).size}가지` : ""}`);

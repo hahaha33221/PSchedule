@@ -670,7 +670,8 @@
   const LOGIN_AS = {
     staff: { title: "직원 로그인", pick: "직원", desc: "조직위 직원 · 관리자", icon: "user" },
     volunteer: { title: "부서 봉사자 로그인", pick: "부서 봉사자(물류)", desc: "입고·출고·완제품 등 물류", icon: "people" },
-    team: { title: "팀 봉사자 로그인", pick: "팀 봉사자(교육&검수)", desc: "수도회 교육 · 검수", icon: "check" }
+    team: { title: "팀 봉사자 로그인", pick: "팀 봉사자(교육&검수)", desc: "수도회 교육 · 검수", icon: "check" },
+    vol: { title: "봉사자 로그인", pick: "봉사자", desc: "교육 · 실 · 검수 봉사", icon: "people" } // 봉사자 사이트 개편: 부서·팀 구분 없이
   };
   // 봉사자 화면·봉사자 로그인은 노란색 바탕 (색은 styles.css 의 .theme-volunteer)
   // 봉사자 화면 바탕: 부서 봉사자는 노랑, 팀 봉사자(team)는 연초록
@@ -685,7 +686,7 @@
   const authBrand = () => h("div", { class: "brand brand--lg" }, [h("img", { src: "favicon.svg", alt: "" }), h("span", { text: TITLE })]);
   function renderLogin(message, as, keepId) {
     document.title = TITLE;
-    const mode = LOGIN_AS[as] ? as : store.get("ps.loginAs", "");
+    const saved = store.get("ps.loginAs", ""), mode = LOGIN_AS[as] ? as : saved === "volunteer" || saved === "team" ? "vol" : saved; // 예전 부서·팀 봉사자 선택은 '봉사자'로
     if (!LOGIN_AS[mode]) return renderLoginChoice(message);
     const info = LOGIN_AS[mode];
     volunteerTheme(mode !== "staff", mode === "team");
@@ -750,7 +751,7 @@
     app.replaceChildren(h("main", { class: "auth" }, h("div", { class: "auth__card stack" }, [
       authBrand(),
       h("h1", { class: "auth__title", text: "어느 쪽으로 로그인할까요?" }),
-      err, pick("staff"), pick("volunteer"), pick("team"),
+      err, pick("staff"), pick("vol"), // 예전 부서·팀 봉사자 로그인(저장된 선택)도 그대로 들어옴
       h("p", { class: "auth__foot", text: "계정이 없거나 비밀번호를 잊었다면 관리자에게 문의해 주세요." }),
       // 앱 설치 안내 (앱으로 열었으면 숨김)
       isStandalone() ? null : h("p", { class: "auth__foot auth__app" }, isIos() ? "아이폰·아이패드: 사파리 '공유 → 홈 화면에 추가'로 앱처럼 쓸 수 있어요." : [h("a", { class: "link-btn", href: "/download/pschedule.apk", download: "pschedule.apk", text: "안드로이드 앱(APK) 내려받기" }), " · 아이폰·아이패드는 사파리 '공유 → 홈 화면에 추가'"])
@@ -800,6 +801,7 @@
     state.user = null;
     state.peek = null;
     state.volMenu = null;
+    if (window.VSite) window.VSite.reset();
     clearIssue();
     tokenStore.clear();
     closeDialog();
@@ -834,7 +836,7 @@
   let chgSeq = 0;
   // 메뉴를 열었을 때: 그 메뉴를 본 것으로. 늦게 온 예전 답이 새 값을 덮지 않게 차례를 셈
   const seeMenu = (menu) => { const n = ++chgSeq; quiet(api(`/changes/seen${chgAs()}`, { method: "POST", body: { menu } }).then((r) => { if (n === chgSeq) setChg(r); })); };
-  const checkChanges = () => { if (!state.token || !state.user || state.user.mustChangePassword || document.visibilityState !== "visible") return; const n = ++chgSeq; quiet(api(`/changes/counts${chgAs()}`).then((r) => { if (n === chgSeq) setChg(r); })); };
+  const checkChanges = () => { if (!state.token || !state.user || state.user.mustChangePassword || (state.user.role === "volunteer" && state.user.vsSite) || document.visibilityState !== "visible") return; const n = ++chgSeq; quiet(api(`/changes/counts${chgAs()}`).then((r) => { if (n === chgSeq) setChg(r); })); };
   setInterval(checkChanges, 120000);
   // 열어 둔 '오늘' 화면: 2분마다, 그리고 다시 볼 때 새로 읽음 (구글 일정은 서버가 20분마다 읽음)
   let autoAt = 0, autoBusy = false;
@@ -960,8 +962,9 @@
       { id: "orgchart", label: "조직도", icon: "org" },
       { id: "contacts", label: "연락처", icon: "phone" },
       { id: "alerts", label: "알림", icon: "clock", alarm: true },
-      { id: "notices", label: "공지", icon: "bell", badge: state.unreadNotices } // 맨 아래, 안 읽은 공지 수
-    ];
+      { id: "notices", label: "공지", icon: "bell", badge: state.unreadNotices }, // 맨 아래, 안 읽은 공지 수
+      state.user.vsAdmin && !isAdmin() ? { id: "vs", label: "봉사자 화면", icon: "people" } : null // 봉사자 사이트 관리자 목록에 있는 직원
+    ].filter(Boolean);
     const isOpen = (it) => (it.id === "projects" ? state.navProjOpen : state.navDashOpen);
     const setOpen = (it, open) => {
       if (it.id === "projects") { state.navProjOpen = open; store.set("ps.navProj", open ? "1" : "0"); }
@@ -1029,6 +1032,7 @@
       link("members", "멤버 · 소속 지정", "user"),
       link("org", "조직도 편집", "org"),
       part("봉사자 관리"),
+      link("vs", "봉사자 화면 (개편)", "people"),
       link("volunteers", "봉사자 일정", "cal", null, active === "volunteers" && !sub),
       link("volunteers/training", "기본 교육", "check", null, active === "volunteers" && sub === "training"),
       link("volunteers/stock", "입출고 입력", "db", null, active === "volunteers" && sub === "stock"),
@@ -9907,6 +9911,12 @@
     if (state.volPreview && !isAdmin()) state.volPreview = "";
     volunteerTheme(state.user.role === "volunteer" || !!state.volPreview, state.volPreview ? state.volPreview === "team" : state.user.volKind === "team");
     if (state.user.mustChangePassword) { layout.main = null; return renderForcedPassword(); }
+    // 봉사자 사이트 개편 (public/vsite.js): 봉사자는 새 화면을 켜 두면(기본) 늘, 직원 관리자·관리자 목록에 있는 직원은 #/vs 에서
+    if (window.VSite && ((state.user.role === "volunteer" && state.user.vsSite) || ((isAdmin() || state.user.vsAdmin) && route().name === "vs"))) {
+      if (state.volPreview) { state.volPreview = ""; try { sessionStorage.removeItem("ps.volPreview"); } catch (e) { /* 무시 */ } }
+      volunteerTheme(false); closeDialog(); closePop(); layout.main = null;
+      return window.VSite.render({ h, api, toast, openDialog, closeDialog, confirmDialog, logout, user: state.user, decodeImage, blobToBase64, authPhotoSrc, staffLink: state.user.role !== "volunteer" });
+    }
     if (state.user.role === "volunteer" || state.volPreview) { closeDialog(); closePop(); return renderVolunteer(); }
     if (state.opsPerms === undefined) { state.opsPerms = null; quiet(loadOpsPerms()); } // 직원 메뉴 '수도회·물류' 를 보일지
     if (!layout.main || !app.contains(layout.main)) buildLayout();

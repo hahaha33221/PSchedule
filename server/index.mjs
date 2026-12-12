@@ -23,6 +23,7 @@ import { createCalendarSync, checkUrl, maskUrl } from "./calendars.mjs";
 import { createEventEdits, isAbsence } from "./event-edits.mjs";
 import { normalizeLogin, loginProblem, hasHangul, logLogin, createVolAccounts } from "./vol-accounts.mjs";
 import { createEventSources } from "./event-source.mjs";
+import { createVsite } from "./vsite.mjs";
 import { parseAbsence } from "./absence.mjs";
 import { startAutoBackup, listBackups, backupNow, pruneBackups } from "./backup.mjs";
 import { vapidKeys, sendPush, pushEndpointOk } from "./push.mjs";
@@ -573,6 +574,7 @@ setInterval(() => {
 const sha256 = (s) => crypto.createHash("sha256").update(s).digest("hex");
 const bad = (message, field) => Object.assign(new Error(message), { status: 400, expose: true, field });
 const volAccounts = createVolAccounts(db, { fail: (m) => bad(m) });
+const vsite = createVsite(db, { bad, send, imageMime, sendPhoto }); // 봉사자 사이트 개편 (/api/vs/*)
 
 // nginx 가 직접 넣는 접속지 (요청자가 보낸 같은 이름 헤더는 nginx 가 덮어씀). 로컬 개발에는 nginx 가 없어 소켓 주소
 const realIp = (req) => String(req.headers["x-real-ip"] || req.socket.remoteAddress || "");
@@ -644,7 +646,7 @@ const volKindsInput = (b) => {
   return b.role === "team" ? "team" : "dept";
 };
 const volKindStore = (kinds) => (kinds.includes("dept") && kinds.includes("team") ? "both" : kinds.includes("team") ? "team" : "dept");
-const publicUser = (u) => ({ id: u.id, login: u.login, role: roleOut(u), volKind: volKindOf(u), volKinds: volKindsOf(u), volLeader: !!(u.volunteer && u.vol_leader && volKindsOf(u).includes("team")), name: u.name, unitId: u.unit_id, viewUnits: viewUnitsOut(u.id), mustChangePassword: u.pw_changed !== 1 });
+const publicUser = (u) => ({ id: u.id, login: u.login, role: roleOut(u), volKind: volKindOf(u), volKinds: volKindsOf(u), volLeader: !!(u.volunteer && u.vol_leader && volKindsOf(u).includes("team")), name: u.name, unitId: u.unit_id, viewUnits: viewUnitsOut(u.id), mustChangePassword: u.pw_changed !== 1, vsSite: vsite.siteOn(), vsAdmin: vsite.isAdmin(u) });
 const teamOut = () => q.team.all().map((u) => ({ id: u.id, name: u.name, unitId: u.unit_id }));
 
 // 입력 정리
@@ -4353,9 +4355,10 @@ async function api(req, res, path) {
     // 직원 · 부서 봉사자(물류) · 팀 봉사자(교육·검수): 고른 쪽과 계정이 다르면 맞는 쪽을 알려 줌
     // 봉사자 권한이 둘이면 부서·팀 어느 쪽으로든 들어옴
     const kinds = volKindsOf(user), allowed = !user.volunteer ? ["staff"] : kinds.map((k) => (k === "team" ? "team" : "volunteer"));
-    if (["staff", "volunteer", "team"].includes(as) && !allowed.includes(as)) {
-      const kindOf = allowed[0];
-      return send(res, 403, { error: { staff: "직원 계정이에요.", volunteer: "부서 봉사자 계정이에요.", team: "팀 봉사자 계정이에요." }[kindOf], field: "as", as: kindOf });
+    // 'vol' = 봉사자 (봉사자 사이트 개편: 부서·팀 구분 없이 한 버튼)
+    if (as === "vol" ? !user.volunteer : ["staff", "volunteer", "team"].includes(as) && !allowed.includes(as)) {
+      const kindOf = user.volunteer && (as === "staff" || as === "vol") && vsite.siteOn() ? "vol" : allowed[0];
+      return send(res, 403, { error: { staff: "직원 계정이에요.", vol: "봉사자 계정이에요.", volunteer: "부서 봉사자 계정이에요.", team: "팀 봉사자 계정이에요." }[kindOf], field: "as", as: kindOf });
     }
     const volMode = !user.volunteer ? "" : as === "team" ? "team" : as === "volunteer" ? "dept" : kinds[0];
     const token = crypto.randomBytes(32).toString("base64url");
@@ -4381,6 +4384,11 @@ async function api(req, res, path) {
   if (!user) return send(res, 401, { error: "로그인이 필요해요." });
   setActor(user);
   res.onChanged = changeLog.watch(path, method, user); // 성공하면 변경 내역에 남김 (아래 서버 입구)
+  // 봉사자 사이트 개편: 새 화면 API. 새 화면을 켜 두면(기본) 봉사자는 아래 예전 API 를 못 씀 (보기만 · 연락처가 나가지 않게)
+  if (path.startsWith("/api/vs/")) return vsite.route(req, res, user, path, method, url);
+  if (user.volunteer && vsite.siteOn() && !((path === "/api/me" && method === "GET") || (["/api/logout", "/api/password", "/api/vol-mode"].includes(path) && method === "POST") || path.startsWith("/api/push/"))) {
+    return send(res, 403, { error: "새 봉사자 화면에서 볼 수 있어요. 새로고침해 주세요." });
+  }
   if (path === "/api/changes" || path.startsWith("/api/changes/")) return changesRoute(req, res, user, path, method, url);
   // 알림 구독 (직원·봉사자 모두): 기기마다 하나, 같은 주소는 지금 계정으로 옮김
   if (path === "/api/push/key" && method === "GET") return send(res, 200, { key: VAPID.publicKey });

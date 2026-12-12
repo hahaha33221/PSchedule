@@ -33,7 +33,7 @@ jobs:
 
       - name: 문법 검사
         run: |
-          for f in public/app.js public/rooms.js public/vol-accounts.js public/sw.js server/*.mjs tools/*.mjs; do node --check "$f"; done
+          for f in public/app.js public/vsite.js public/rooms.js public/vol-accounts.js public/sw.js server/*.mjs tools/*.mjs; do node --check "$f"; done
           # 알림 종류(서버 PUSH_KINDS)와 화면 이름표(PUSH_KIND_LABEL)가 어긋나면 막음
           node -e '
             const fs = require("fs"), a = fs.readFileSync("public/app.js", "utf8"), s = fs.readFileSync("server/index.mjs", "utf8");
@@ -73,6 +73,7 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' "$B/events?from=2026-01-01&to=2026-01-31")" = 401
           T=$(curl -fs -XPOST -H 'content-type: application/json' -d '{"login":"master","password":"ci-pass-1"}' $B/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
           H="Authorization: Bearer $T"
+          curl -fs -H "$H" -XPUT -d '{"on":false}' $B/vs/site | grep -q '"on":false' # 예전 봉사자 화면 API 부터 검사, 새 화면(개편)은 맨 끝에서 켜고 검사
           # 자동 로그인: 켜면(값 없음 포함) 30일, 끄면 12시간 세션. 끈 세션도 바로 쓸 수 있음
           ttl() { curl -fs -XPOST -H 'content-type: application/json' -d "$1" $B/login | node -pe 'const r=JSON.parse(require("fs").readFileSync(0));Math.round((r.expiresAt-Date.now())/3600000)'; }
           test "$(ttl '{"login":"master","password":"ci-pass-1","remember":true}')" -ge 719
@@ -1418,6 +1419,27 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -XPOST -d '{"name":"x","url":"http://127.0.0.1/a.ics"}' $B/admin/calendars)" = 400
           curl -fs -H "$H" -XPOST $B/admin/backups | grep -q 'pschedule-'
           test -s /tmp/ps/backups/pschedule-*.db
+          # 봉사자 사이트 개편 (/api/vs): 켜면 봉사자는 예전 API 403(보기만·연락처 안 나감), 입력은 관리자 목록(vs_admins)만, 참석 체크·게시판 글쓰기는 누구나
+          curl -fs -H "$H" -XPUT -d '{"on":true}' $B/vs/site | grep -q '"on":true'
+          curl -fs -H "$(bearer "$A8")" $B/me | grep -q '"vsSite":true'
+          test "$(lc '{"login":"vola","password":"volunteer-pass-1","as":"vol"}')" = 200
+          lg '{"login":"vola","password":"volunteer-pass-1","as":"staff"}' | grep -q '"as":"vol"'
+          test "$(lc '{"login":"master","password":"ci-pass-1","as":"vol"}')" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$A8")" $B/notices)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$A8")" $B/ops/monasteries)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$A8")" -XPOST -d '{"date":"2026-12-13","kind":"edu","title":"x"}' $B/vs/events)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -XPOST -d '{"date":"2026-12-13","kind":"edu","title":"x"}' $B/vs/events)" = 403
+          curl -fs -H "$H" -XPUT -d '{"logins":["vola"]}' $B/vs/admins | grep -q '"login":"vola"'
+          curl -fs -H "$(bearer "$A8")" $B/me | grep -q '"vsAdmin":true'
+          curl -fs -H "$(bearer "$A8")" -XPOST -d '{"date":"2026-12-13","kind":"edu","title":"교육","detail":"10시"}' $B/vs/events | grep -q '"id"'
+          curl -fs -H "$(bearer "$A8")" -XPOST -d '{"date":"2026-12-13"}' $B/vs/attend | grep -q '"on":true'
+          curl -fs -H "$(bearer "$A8")" $B/vs/home | grep -q '"2026-12-13":\[{"userId"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$A8")" -XPOST -d '{"date":"2026-12-12"}' $B/vs/attend)" = 400
+          curl -fs -H "$(bearer "$A8")" -XPOST -d '{"body":"의견"}' $B/vs/posts/opinion | grep -q '"ok":true'
+          curl -fs -H "$(bearer "$A8")" $B/vs/comm | grep -q '"body":"의견"'
+          curl -fs -H "$(bearer "$A8")" $B/vs/edu | node -e 'const s=require("fs").readFileSync(0,"utf8"),d=JSON.parse(s);if(!d.admin||!Array.isArray(d.monasteries)||/"phone"|contact_?[nN]ame/.test(s))process.exit(1)'
+          curl -fs -H "$H" -XPUT -d '{"logins":[]}' $B/vs/admins | grep -q '"admins":\[\]'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$A8")" -XPOST -d '{"date":"2026-12-13","kind":"edu","title":"x"}' $B/vs/events)" = 403
 
       - name: 배포 설정 검사
         run: |

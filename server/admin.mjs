@@ -11,6 +11,14 @@
  *   node server/admin.mjs view-remove <아이디> "<조직 경로>"
  *   node server/admin.mjs notice-add "<제목>" [pin] < 본문.txt    공지 올리기 (본문은 표준 입력, 작성자는 관리자 계정)
  *   node server/admin.mjs backups                           백업 목록
+ *   node server/admin.mjs vs-admins                          봉사자 사이트 관리자 목록 (입력 권한)
+ *   node server/admin.mjs vs-admin-add <아이디>               봉사자 사이트 관리자에 넣기
+ *   node server/admin.mjs vs-admin-remove <아이디>            봉사자 사이트 관리자에서 빼기
+ *   node server/admin.mjs vs-site on|off                     새 봉사자 화면 켜기·끄기 (off 면 예전 봉사자 화면)
+ *   node server/admin.mjs vs-mon-import [--dry] [--add] < mon.json  수도회별 교육봉사 자료 비교·채우기 (tools/mon-xlsx-to-json.py 로 만든 JSON)
+ *     비교: 이름이 같은 수도회의 교육일(첫 교육 일정)·배당물량(일정 수량 합)·주소 차이, 엑셀에만 / DB 에만 있는 수도회
+ *     채우기(--dry 없이): 빈 칸만 — 교육일 edu_date · 묵주 수량 rosary_qty(배당물량) · 봉사자 volunteers · 택배주소 address. 이미 값이 있으면 그대로. --add 면 없는 수도회를 새로 만듦
+ *     담당 수녀님 이름·연락처는 JSON 에도 없고 출력하지 않음. 주소는 내용 대신 '같음/다름/채움'만 출력
  *   node server/admin.mjs contacts-import [--dry] < 명단.tsv  연락처 일괄 입력 (구역 | 이름 | 직함 | 내선 | 휴대폰, 조직도 자리의 이름으로 찾음)
  *   node server/admin.mjs stock-import [--dry] < 대장.json  입출고 대장 넣기 (README '프로젝트' 참고)
  *   node server/admin.mjs process-import [--dry] < 프로세스.json  상세 프로세스 넣기 ({ project, rows: [{ section, phase, task, detail, output, label, start, due, status, note }] })
@@ -302,6 +310,83 @@ switch (cmd) {
     break;
   }
 
+  // 봉사자 사이트 관리자 목록 (settings vs_admins = 계정 id 배열). 직원·봉사자 계정 모두 넣을 수 있음
+  case "vs-admins":
+  case "vs-admin-add":
+  case "vs-admin-remove": {
+    const read = () => { try { const v = JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'vs_admins'").get()?.value || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
+    let ids = read();
+    if (cmd !== "vs-admins") {
+      const login = String(args[0] || "").normalize("NFC").trim().toLowerCase();
+      const user = login && db.prepare("SELECT id, name FROM users WHERE login = ?").get(login);
+      if (!user) { console.error(`사용법: ${cmd} <아이디> (없는 아이디: '${login}')`); process.exit(1); }
+      ids = cmd === "vs-admin-add" ? [...new Set([...ids, user.id])] : ids.filter((x) => x !== user.id);
+      db.prepare("INSERT INTO settings (key, value) VALUES ('vs_admins', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(ids));
+      console.log(`${user.name} (${login}) ${cmd === "vs-admin-add" ? "넣음" : "뺌"}`);
+    }
+    const rows = ids.map((id) => db.prepare("SELECT login, name, volunteer FROM users WHERE id = ?").get(id)).filter(Boolean);
+    console.log(rows.length ? rows.map((u) => `${u.login}  ${u.name}  ${u.volunteer ? "봉사자" : "직원"}`).join("\n") : "(봉사자 사이트 관리자 없음: 아무도 입력할 수 없어요)");
+    break;
+  }
+  case "vs-mon-import": {
+    const dry = args.includes("--dry"), add = args.includes("--add");
+    const rows = JSON.parse(readFileSync(0, "utf8")).rows || [];
+    const norm = (x) => String(x || "").normalize("NFC").replace(/[\s·.,\-()（）]/g, "").replace(/가르멜/g, "갈멜");
+    const bare = (x) => norm(String(x || "").replace(/\([^)]*\)/g, ""));
+    const mons = db.prepare(`SELECT m.id, m.no, m.name, m.address, m.edu_date, m.rosary_qty, m.volunteers,
+      (SELECT MIN(s.date) FROM vol_schedules s WHERE s.monastery_id = m.id AND s.date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]') AS first_edu,
+      (SELECT SUM(s.qty) FROM vol_schedules s WHERE s.monastery_id = m.id) AS sched_qty FROM monasteries m ORDER BY m.no IS NULL, m.no, m.id`).all();
+    const used = new Set(), pairs = [], onlyX = [];
+    const find = (r) => {
+      const left = mons.filter((m) => !used.has(m.id));
+      for (const f of [(m) => norm(m.name) === norm(r.name), (m) => bare(m.name) === bare(r.name), (m) => norm(m.name).includes(bare(r.name)) || norm(r.name).includes(bare(m.name))]) {
+        const hit = left.filter(f);
+        if (hit.length === 1) return hit[0];
+        if (hit.length > 1) return null;
+      }
+      return null;
+    };
+    for (const r of rows) { const m = r.name && find(r); if (m) { used.add(m.id); pairs.push([r, m]); } else onlyX.push(r); }
+    const onlyDb = mons.filter((m) => !used.has(m.id));
+    const diffs = [], fills = { edu_date: 0, rosary_qty: 0, volunteers: 0, address: 0 }, upd = [];
+    for (const [r, m] of pairs) {
+      const d = [];
+      const edu = m.edu_date || m.first_edu || "", qty = m.rosary_qty ?? m.sched_qty;
+      if (r.eduDate && edu && r.eduDate !== edu) d.push(`교육일 엑셀 ${r.eduDate} / DB ${edu}`);
+      if (r.eduDate && !edu) d.push(`교육일 DB 없음 (엑셀 ${r.eduDate})`);
+      if (r.alloc != null && qty != null && r.alloc !== qty) d.push(`수량 엑셀 ${r.alloc} / DB ${qty}`);
+      if (r.address && m.address && norm(r.address) !== norm(m.address)) d.push("주소 다름 (DB 값 그대로 둠)");
+      if (norm(r.name) !== norm(m.name)) d.push(`이름 표기 엑셀 '${r.name}'`);
+      if (d.length) diffs.push(`  ${m.no ?? "-"}. ${m.name} ← 엑셀 ${r.no}: ${d.join(" · ")}`);
+      const v = {};
+      if (!m.edu_date && r.eduDate) v.edu_date = r.eduDate;
+      if (m.rosary_qty == null && r.alloc != null) v.rosary_qty = r.alloc;
+      if (!m.volunteers && r.volunteers) v.volunteers = r.volunteers;
+      if (!m.address && r.address) v.address = r.address;
+      for (const k of Object.keys(v)) fills[k]++;
+      if (Object.keys(v).length) upd.push([m.id, v]);
+    }
+    console.log(`엑셀 ${rows.length}곳 · DB ${mons.length}곳 · 이름으로 짝지음 ${pairs.length}곳`);
+    console.log(`차이 있는 수도회 ${diffs.length}곳${diffs.length ? "\n" + diffs.join("\n") : ""}`);
+    console.log(`엑셀에만 있음 ${onlyX.length}곳${onlyX.length ? "\n" + onlyX.map((r) => `  엑셀 ${r.no}. ${r.name} (교육일 ${r.eduDate || "-"}, 배당 ${r.alloc ?? "-"})`).join("\n") : ""}`);
+    console.log(`DB 에만 있음 ${onlyDb.length}곳${onlyDb.length ? "\n" + onlyDb.map((m) => `  ${m.no ?? "-"}. ${m.name}`).join("\n") : ""}`);
+    console.log(`빈 칸 채울 수: 교육일 ${fills.edu_date} · 묵주 수량 ${fills.rosary_qty} · 봉사자 ${fills.volunteers} · 택배주소 ${fills.address} (수도회 ${upd.length}곳)${add ? ` · 새 수도회 ${onlyX.length}곳` : ""}`);
+    if (dry) { console.log("(--dry: 아무것도 바꾸지 않았어요)"); break; }
+    db.exec("BEGIN");
+    try {
+      for (const [id, v] of upd) { const k = Object.keys(v); db.prepare(`UPDATE monasteries SET ${k.map((x) => `${x} = ?`).join(", ")}, updated_at = datetime('now') WHERE id = ?`).run(...k.map((x) => v[x]), id); }
+      if (add) for (const r of onlyX) db.prepare("INSERT INTO monasteries (name, edu_date, rosary_qty, volunteers, address, vs_state) VALUES (?, ?, ?, ?, ?, 'wait')").run(r.name, r.eduDate || "", r.alloc ?? null, r.volunteers || "", r.address || "");
+      db.exec("COMMIT");
+    } catch (e) { db.exec("ROLLBACK"); throw e; }
+    console.log("저장했어요.");
+    break;
+  }
+  case "vs-site": {
+    const on = args[0] === "on" ? "1" : args[0] === "off" ? "0" : null;
+    if (on) db.prepare("INSERT INTO settings (key, value) VALUES ('vs_site', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(on);
+    console.log(`새 봉사자 화면: ${db.prepare("SELECT value FROM settings WHERE key = 'vs_site'").get()?.value === "0" ? "꺼짐 (예전 화면)" : "켜짐"}`);
+    break;
+  }
   case "backups": {
     const list = listBackups(BACKUP_DIR);
     if (!list.length) console.log("(백업 없음)");
