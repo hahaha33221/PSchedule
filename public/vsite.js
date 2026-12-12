@@ -105,7 +105,7 @@
     const close = () => box.remove();
     const box = h("div", { class: "vs-viewer", role: "dialog", "aria-label": alt, onclick: close }, [h("img", { src, alt }), h("button", { type: "button", class: "vs-viewer__x", "aria-label": "닫기", text: "✕" })]);
     document.addEventListener("keydown", function esc(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc); } });
-    document.body.append(box);
+    (document.querySelector("dialog[open]") || document.body).append(box); // 창(dialog) 위에서도 보이게
   }
 
   /* ---------- 틀 ---------- */
@@ -264,14 +264,16 @@
     return card([head(opts.title, adds), box]);
   }
   function eduCal(d, reload) { return calendar(d, reload, { key: "edu", title: "교육 캘린더", events: true }); }
+  const albumMonOpts = (d) => [["", "고르지 않음"], ...[...d.monasteries].sort((a, b) => (a.no ?? 1e9) - (b.no ?? 1e9)).map((m) => [String(m.id), monName(m)])];
   function eduPhotos(d, reload) {
     const add = () => formDialog("지난 교육 사진 올리기", [
       { key: "date", label: "날짜", type: "date", value: todayK(), required: true },
       { key: "note", label: "설명", max: 200 },
+      { key: "monasteryId", label: "수도회 (고르면 수도회 퍼즐에도 보여요)", type: "select", options: albumMonOpts(d), value: "" },
       { key: "files", label: "사진", type: "file", multiple: true, hint: "여러 장 고를 수 있어요. 가로 800px로 줄여 올려요." }
     ], async (v) => {
       if (!v.files.length) throw new Error("사진을 골라 주세요.");
-      const { id } = await C.api("/vs/albums", { method: "POST", body: { date: v.date, note: v.note } });
+      const { id } = await C.api("/vs/albums", { method: "POST", body: { date: v.date, note: v.note, monasteryId: v.monasteryId } });
       for (const f of v.files.slice(0, 20)) await C.api(`/vs/albums/${id}/photos`, { method: "POST", body: { data: await shrink800(f) } });
       C.toast("올렸어요."); reload();
     }, "올리기");
@@ -279,9 +281,14 @@
       for (const f of v.files) await C.api(`/vs/albums/${a.id}/photos`, { method: "POST", body: { data: await shrink800(f) } });
       C.toast("올렸어요."); reload();
     }, "올리기");
+    const edit = (a) => formDialog("사진 묶음 고치기", [
+      { key: "date", label: "날짜", type: "date", value: a.date, required: true },
+      { key: "note", label: "설명", value: a.note || "", max: 200 },
+      { key: "monasteryId", label: "수도회 (고르면 수도회 퍼즐에도 보여요)", type: "select", options: albumMonOpts(d), value: a.monasteryId == null ? "" : String(a.monasteryId) }
+    ], async (v) => { await C.api(`/vs/albums/${a.id}`, { method: "PUT", body: v }); C.toast("저장했어요."); reload(); });
     return card([head("지난 교육 사진", C.admin ? btn("+ 사진 올리기", add, "btn btn--primary btn--sm") : null),
       d.albums.length ? h("div", { class: "vs-albums" }, d.albums.map((a) => h("article", { class: "vs-album" }, [
-        h("div", { class: "vs-album__head" }, [h("b", { text: md(a.date) }), a.note ? h("span", { text: a.note }) : null, C.admin ? h("span", { class: "vs-row-act" }, [btn("사진 추가", () => more(a)), btn("지우기", () => askDelete("사진 묶음", `/vs/albums/${a.id}`, reload), "btn--ghost btn--sm vs-del")]) : null]),
+        h("div", { class: "vs-album__head" }, [h("b", { text: md(a.date) }), a.mon ? h("span", { class: "vs-badge", text: a.mon }) : null, a.note && a.note !== a.mon.replace(/^\d+\. /, "") ? h("span", { text: a.note }) : null, C.admin ? h("span", { class: "vs-row-act" }, [btn("사진 추가", () => more(a)), btn("고치기", () => edit(a)), btn("지우기", () => askDelete("사진 묶음", `/vs/albums/${a.id}`, reload), "btn--ghost btn--sm vs-del")]) : null]),
         a.photos.length ? h("div", { class: "vs-strip" }, a.photos.map((pid, i) => h("div", { class: "vs-strip__item" }, [photoImg(`/vs/photo/album/${pid}`, `${md(a.date)} 사진 ${i + 1}`, "vs-strip__img"), C.admin ? h("button", { type: "button", class: "vs-x", "aria-label": "이 사진 지우기", text: "✕", onclick: () => askDelete("사진", `/vs/album-photos/${pid}`, reload) }) : null]))) : h("p", { class: "vs-muted", text: "사진이 없어요." })
       ]))) : empty("아직 올린 사진이 없어요.")]);
   }
@@ -296,28 +303,93 @@
     { key: "product", label: "상품", value: m?.product || "", max: 200 },
     { key: "returnQty", label: "반송 물량", type: "number", value: m?.returnQty ?? "" }
   ], async (v) => { await C.api(m ? `/vs/monasteries/${m.id}` : "/vs/monasteries", { method: m ? "PUT" : "POST", body: v }); C.toast("저장했어요."); reload(); });
+  /* 수도회별 교육봉사 = 퍼즐 (조각 하나 = 수도회 하나, 다녀온 추억·동기부여). 진행은 색 조각, 대기는 흐린 회색 조각.
+     조각 모양: 100x100 본체 + 사방 25 여백(viewBox 150x150), edges = [위, 오른쪽, 아래, 왼쪽] 0 평평 · 1 튀어나옴 · -1 들어감 */
+  const PIECE_COLORS = ["#8fd16a", "#ffc078", "#74c0fc", "#f783ac", "#b197fc", "#63e6be", "#ffd43b"];
+  function piecePath(edges) {
+    const S = 100, M = 25, n = 9, r = 13, corners = [[M, M], [M + S, M], [M + S, M + S], [M, M + S]], dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    let d = "M" + corners[0].join(" ");
+    for (let i = 0; i < 4; i++) {
+      const [px, py] = corners[i], [dx, dy] = dirs[i], end = corners[(i + 1) % 4], t = edges[i];
+      if (t) { const cx = px + dx * S / 2, cy = py + dy * S / 2; d += ` L${cx - dx * n} ${cy - dy * n} A${r} ${r} 0 1 ${t > 0 ? 1 : 0} ${cx + dx * n} ${cy + dy * n}`; }
+      d += ` L${end[0]} ${end[1]}`;
+    }
+    return d + "Z";
+  }
+  const seeded = (seed) => { let s = 0; for (const ch of String(seed)) s = (s * 31 + ch.charCodeAt(0)) >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; };
+  const monName = (m) => (m.no != null ? `${m.no}. ${m.name}` : m.name);
+  const monPhotos = (d, m) => d.albums.filter((a) => a.monasteryId === m.id).flatMap((a) => a.photos.map((pid) => ({ pid, date: a.date })));
+  function puzzle(d, list, reload, animate) {
+    // 조각(아래 층) + 글자(위 층, 이웃 조각의 튀어나온 부분에 가리지 않게)
+    const el = h("div", { class: "vs-puzzle__pieces", role: "list", "aria-label": "수도회 퍼즐" }), labels = h("div", { class: "vs-puzzle__labels", "aria-hidden": "true" });
+    const wrap = h("div", { class: "vs-puzzle" }, [el, labels]);
+    const layout = () => {
+      const w = wrap.clientWidth || Math.min(document.documentElement.clientWidth, 1000) - 64;
+      const cols = w < 420 ? 3 : w < 760 ? 4 : 6, cell = Math.max(80, Math.min(150, Math.floor(w / (cols + 0.4))));
+      const total = Math.ceil(list.length / cols) * cols, rows = total / cols, rand = seeded(`vs:${cols}:${list.length}`), sign = () => (rand() < 0.5 ? 1 : -1);
+      const right = Array.from({ length: rows }, () => Array.from({ length: cols }, sign)), bottom = Array.from({ length: rows }, () => Array.from({ length: cols }, sign));
+      wrap.style.setProperty("--cols", cols); wrap.style.setProperty("--cell", cell + "px");
+      const kids = [], tags = [];
+      for (let i = 0; i < total; i++) {
+        const r = Math.floor(i / cols), c = i % cols, m = list[i];
+        const edges = [r === 0 ? 0 : -bottom[r - 1][c], c === cols - 1 ? 0 : right[r][c], r === rows - 1 ? 0 : bottom[r][c], c === 0 ? 0 : -right[r][c - 1]];
+        const color = !m ? "#f1f3f5" : m.state === "wait" ? "#dee2e6" : PIECE_COLORS[i % PIECE_COLORS.length];
+        const style = `--rot:${((rand() - 0.5) * 5).toFixed(1)}deg;--fy:${(-cell * (0.6 + rand())).toFixed(0)}px;--delay:${animate ? Math.min(i * 0.03, 1.2).toFixed(2) : 0}s${animate ? "" : ";animation:none"}`;
+        const shape = `<svg viewBox="0 0 150 150" aria-hidden="true" focusable="false"><path d="${piecePath(edges)}" fill="${color}"/></svg>`;
+        if (!m) { kids.push(h("div", { class: "vs-piece is-blank", style, html: shape, "aria-hidden": "true" })); tags.push(h("span")); continue; }
+        const label = monName(m);
+        kids.push(h("button", { type: "button", role: "listitem", class: "vs-piece" + (m.state === "wait" ? " is-wait" : ""), style, html: shape, title: label,
+          "aria-label": `${label}${m.state === "wait" ? " (대기)" : m.eduDate ? ` (${md(m.eduDate)} 다녀옴)` : ""} 자세히 보기`, onclick: () => monModal(d, m, reload) }));
+        tags.push(h("span", { class: "vs-piece__t" + (m.state === "wait" ? " is-wait" : ""), style: `--delay:${animate ? (Math.min(i * 0.03, 1.2) + 0.3).toFixed(2) : 0}s${animate ? "" : ";animation:none"}` }, h("span", { text: label })));
+      }
+      el.replaceChildren(...kids); labels.replaceChildren(...tags);
+    };
+    requestAnimationFrame(layout); layout();
+    let t = 0, lastW = 0;
+    const ro = new ResizeObserver(() => { const w = wrap.clientWidth; if (Math.abs(w - lastW) < 8) return; lastW = w; clearTimeout(t); t = setTimeout(() => { animate = false; layout(); }, 120); });
+    ro.observe(wrap);
+    return wrap;
+  }
+  // 조각을 누르면: 수도회명 · 다녀온 날짜 · 다녀온 사람 · 사진들 (+ 자세히: 요청서의 다른 칸)
+  function monModal(d, m, reload) {
+    const ph = monPhotos(d, m);
+    const addPhotos = () => formDialog(`${monName(m)} 사진 올리기`, [
+      { key: "date", label: "날짜", type: "date", value: m.eduDate || todayK(), required: true },
+      { key: "files", label: "사진", type: "file", multiple: true }
+    ], async (v) => {
+      if (!v.files.length) throw new Error("사진을 골라 주세요.");
+      const { id } = await C.api("/vs/albums", { method: "POST", body: { date: v.date, note: m.name, monasteryId: m.id } });
+      for (const f of v.files.slice(0, 20)) await C.api(`/vs/albums/${id}/photos`, { method: "POST", body: { data: await shrink800(f) } });
+      C.toast("올렸어요. 지난 교육 사진에도 같이 보여요."); reload();
+    }, "올리기");
+    const body = h("div", { class: "stack vs-monm" }, [
+      h("dl", { class: "vs-monm__main" }, [
+        h("dt", { text: "다녀온 날짜" }), h("dd", { text: m.state === "wait" ? "아직 다녀오지 않았어요 (대기)" : m.eduDate ? `${m.eduDate} (${WD[wday(m.eduDate)]})` : "-" }),
+        h("dt", { text: "다녀온 사람" }), h("dd", { text: m.volunteers || "-" })
+      ]),
+      h("section", { class: "stack" }, [h("b", { text: `사진 ${ph.length ? ph.length + "장" : ""}` }),
+        ph.length ? h("div", { class: "vs-strip" }, ph.map((p, i) => h("div", { class: "vs-strip__item" }, photoImg(`/vs/photo/album/${p.pid}`, `${monName(m)} 사진 ${i + 1}`, "vs-strip__img")))) : h("p", { class: "vs-muted", text: "아직 사진이 없어요." }),
+        C.admin ? btn("+ 사진 올리기", addPhotos) : null]),
+      h("details", { class: "vs-monm__more" }, [h("summary", { text: "자세히" }), h("dl", { class: "vs-mon__detail" },
+        [["택배주소", m.address], ["검수 날짜", m.inspectDate ? md(m.inspectDate) : ""], ["묵주 수량", m.qty != null ? num(m.qty) : ""], ["상품", m.product], ["반송 물량", m.returnQty != null ? num(m.returnQty) : ""]].flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { class: "vs-pink", text: v || "-" })]))]),
+      C.admin ? h("div", { class: "actions" }, [btn("수도회 고치기", () => monForm(m, reload))]) : null
+    ]);
+    C.openDialog(monName(m), body);
+  }
   function eduMons(d, reload) {
-    let sort = cache.monSort || "name";
-    const open = cache.monOpen || (cache.monOpen = new Set());
-    const box = h("div");
+    const box = h("div", { class: "stack" });
+    let first = !cache.monSeen; cache.monSeen = true;
     const draw = () => {
+      const sort = cache.monSort || "name";
       const list = [...d.monasteries].sort(sort === "name" ? (a, b) => a.name.localeCompare(b.name, "ko") : (a, b) => (a.eduDate || "9999") < (b.eduDate || "9999") ? -1 : (a.eduDate || "9999") > (b.eduDate || "9999") ? 1 : a.name.localeCompare(b.name, "ko"));
+      const run = list.filter((m) => m.state === "run").length;
       box.replaceChildren(
-        h("div", { class: "vs-toolbar" }, [h("div", { class: "vs-seg" }, [["name", "가나다순"], ["date", "교육일자순"]].map(([k, label]) => h("button", { type: "button", class: "vs-seg__btn" + (k === sort ? " is-on" : ""), "aria-pressed": String(k === sort), text: label, onclick: () => { sort = k; cache.monSort = k; draw(); } }))),
-          h("span", { class: "vs-muted", text: `${list.length}곳 · 진행 ${list.filter((m) => m.state === "run").length} · 대기 ${list.filter((m) => m.state === "wait").length}` })]),
-        list.length ? h("ul", { class: "vs-mons" }, list.map((m) => {
-          const on = open.has(m.id);
-          return h("li", { class: `vs-mon vs-mon--${m.state}` + (on ? " is-open" : "") }, [
-            h("button", { type: "button", class: "vs-mon__row", "aria-expanded": String(on), onclick: () => { on ? open.delete(m.id) : open.add(m.id); draw(); } }, [
-              h("span", { class: "vs-mon__name", text: m.no != null ? `${m.no}. ${m.name}` : m.name }), // 고정 번호
-              h("span", { class: "vs-mon__cell", "data-label": "교육일", text: m.eduDate ? md(m.eduDate) : "-" }),
-              h("span", { class: "vs-mon__cell vs-mon__state", "data-label": "상태", text: m.state === "run" ? "진행" : "대기" }),
-              h("span", { class: "vs-mon__cell", "data-label": "묵주", text: num(m.qty) })
-            ]),
-            on ? h("dl", { class: "vs-mon__detail" }, [["택배주소", m.address], ["검수 날짜", m.inspectDate ? md(m.inspectDate) : ""], ["봉사자", m.volunteers], ["묵주 수량", m.qty != null ? num(m.qty) : ""], ["상품", m.product], ["반송 물량", m.returnQty != null ? num(m.returnQty) : ""]].flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { class: "vs-pink", text: v || "-" })]).concat(C.admin ? [h("dd", { class: "vs-mon__edit" }, btn("고치기", () => monForm(m, reload)))] : [])) : null
-          ]);
-        })) : empty("수도회가 없어요.")
+        h("div", { class: "vs-toolbar" }, [h("div", { class: "vs-seg" }, [["name", "가나다순"], ["date", "교육일자순"]].map(([k, label]) => h("button", { type: "button", class: "vs-seg__btn" + (k === sort ? " is-on" : ""), "aria-pressed": String(k === sort), text: label, onclick: () => { cache.monSort = k; draw(); } }))),
+          h("span", { class: "vs-muted", text: `${list.length}곳 중 ${run}곳 다녀왔어요 · 대기 ${list.length - run}` })]),
+        h("p", { class: "vs-muted", text: "색 조각은 다녀온 수도회, 회색은 아직 대기예요. 조각을 누르면 다녀온 날짜·사람·사진이 보여요." }),
+        list.length ? puzzle(d, list, reload, first) : empty("수도회가 없어요.")
       );
+      first = false;
     };
     draw();
     return card([head("수도회별 교육봉사", C.admin ? btn("+ 수도회 추가", () => monForm(null, reload), "btn btn--primary btn--sm") : null), box]);
@@ -434,7 +506,7 @@
           const sum = r ? h("div", { class: "vs-res" }, [
             h("span", null, ["판매 가능 ", h("b", { text: num(r.ok) })]), h("span", null, ["판매 불가 ", h("b", { text: num(r.bad) })]), h("span", null, ["검수 못 함 ", h("b", { text: num(r.undone) })]),
             r.attendees ? h("span", { class: "vs-res__who", text: `참석: ${r.attendees}` }) : null,
-            r.photo ? h("img", { class: "vs-res__photo", alt: "검수된 제품을 둔 곳", src: C.authPhotoSrc(`/api/vs/photo/result/${x.id}`) }) : null
+            r.photo ? photoImg(`/vs/photo/result/${x.id}`, "검수된 제품을 둔 곳", "vs-res__photo") : null
           ]) : null;
           return shiftCard(d, x, draw, null, h("div", { class: "stack" }, [sum, d.inspector ? h("button", { type: "button", class: "vs-apply", text: r ? "결과 고치기" : "결과 입력하기", onclick: () => resultForm(x, reload) }) : null]));
         })) : empty(tab === "done" ? "결과를 입력한 검수 일정이 없어요." : "결과를 기다리는 검수 일정이 없어요.")]));
@@ -476,7 +548,7 @@
         h("label", { class: "vs-resf__row" }, [ok, h("span", { text: "개는 판매 가능해요" })]),
         h("label", { class: "vs-resf__row" }, [bad, h("span", { text: "개는 판매할 수 없어요" })]),
         h("label", { class: "vs-resf__row" }, [undone, h("span", { text: "개는 검수하지 못했어요" })]), warn]),
-      sec("(5) 검수된 제품은 여기에 뒀어요", [r.photo ? h("img", { class: "vs-res__photo", alt: "지금 올라가 있는 사진", src: C.authPhotoSrc(`/api/vs/photo/result/${x.id}`) }) : null, h("label", { class: "field" }, [h("span", { class: "field__label", text: r.photo ? "사진 바꾸기" : "사진 등록하기" }), file])]),
+      sec("(5) 검수된 제품은 여기에 뒀어요", [r.photo ? photoImg(`/vs/photo/result/${x.id}`, "지금 올라가 있는 사진", "vs-res__photo") : null, h("label", { class: "field" }, [h("span", { class: "field__label", text: r.photo ? "사진 바꾸기" : "사진 등록하기" }), file])]),
       err,
       h("div", { class: "actions" }, [h("button", { class: "btn btn--ghost", type: "button", text: "취소", "data-close": true }), h("button", { class: "btn btn--primary", type: "submit", text: "저장하기" })])
     ]);
@@ -492,7 +564,7 @@
       h("summary", { class: "vs-acc__head" }, [h("b", { text: x.text }), h("span", { class: "vs-acc__tg" })]),
       h("div", { class: "vs-acc__body" }, [
         photos(x.no).length ? h("div", { class: "vs-strip" }, photos(x.no).map((p) => h("span", { class: "vs-strip__item" }, [
-          h("img", { class: "vs-strip__img", alt: `${x.text} 예시 사진`, src: C.authPhotoSrc(`/api/vs/photo/rule/${p.id}`), loading: "lazy" }),
+          photoImg(`/vs/photo/rule/${p.id}`, `${x.text} 예시 사진`, "vs-strip__img"),
           C.admin ? btn("지우기", () => askDelete("예시 사진", `/vs/rule-photos/${p.id}`, reload), "btn--ghost btn--sm vs-del") : null
         ]))) : h("p", { class: "vs-muted", text: "예시 사진이 아직 없어요." }),
         C.admin ? btn("+ 예시 사진 올리기", () => formDialog(`예시 사진 올리기 (${x.no}번)`, [{ key: "files", label: "사진", type: "file", multiple: true }], async (v) => {

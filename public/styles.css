@@ -2793,3 +2793,26 @@ details > .vs-post__head { cursor: pointer; }
 .vs-acc__tg::after { content: "펼치기"; font-size: 13px; color: var(--muted); font-weight: 700; white-space: nowrap; }
 .vs-acc[open] .vs-acc__tg::after { content: "접기"; }
 .vs-acc__body { display: flex; flex-direction: column; gap: 8px; padding: 0 14px 14px; }
+/* 수도회별 교육봉사 퍼즐 (조각 하나 = 수도회 하나) */
+.vs-puzzle { --cell: 100px; --cols: 3; position: relative; width: 100%; padding: calc(var(--cell) * .25) 0; }
+.vs-puzzle__pieces, .vs-puzzle__labels { display: grid; grid-template-columns: repeat(var(--cols), var(--cell)); grid-auto-rows: var(--cell); justify-content: center; }
+.vs-puzzle__labels { position: absolute; inset: calc(var(--cell) * .25) 0; pointer-events: none; z-index: 4; }
+.vs-piece { position: relative; width: var(--cell); height: var(--cell); padding: 0; border: 0; background: none; cursor: pointer; transform: rotate(var(--rot, 0deg)); animation: vs-piece-in .6s cubic-bezier(.2, .9, .3, 1.2) both; animation-delay: var(--delay, 0s); transition: transform .2s ease, filter .2s ease; }
+.vs-piece svg { position: absolute; inset: calc(var(--cell) * -.25); width: calc(var(--cell) * 1.5); height: calc(var(--cell) * 1.5); overflow: visible; pointer-events: none; }
+.vs-piece path { pointer-events: visiblePainted; stroke: var(--surface); stroke-width: 2.5; stroke-linejoin: round; }
+.vs-piece__t { display: grid; place-items: center; padding: 8% 10%; color: #1d2b14; animation: vs-label-in .4s ease both; animation-delay: var(--delay, 0s); }
+.vs-piece__t > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; max-width: 100%; font-size: clamp(11px, calc(var(--cell) * .13), 15px); font-weight: 700; line-height: 1.25; text-align: center; word-break: keep-all; overflow-wrap: anywhere; text-shadow: 0 0 3px rgba(255, 255, 255, .9); }
+.vs-piece__t.is-wait { color: #5c636a; }
+.vs-piece__t.is-wait > span { font-weight: 600; }
+@keyframes vs-label-in { from { opacity: 0; } to { opacity: 1; } }
+.vs-piece.is-blank { pointer-events: none; cursor: default; opacity: .6; }
+button.vs-piece:hover, button.vs-piece:focus-visible { z-index: 3; transform: translateY(-4px) scale(1.06); filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .18)); outline: 0; }
+button.vs-piece:focus-visible path { stroke: #1864ab; stroke-width: 5; }
+@keyframes vs-piece-in { from { opacity: 0; transform: translateY(var(--fy, -60px)) rotate(20deg); } to { opacity: 1; transform: rotate(var(--rot, 0deg)); } }
+@media (prefers-reduced-motion: reduce) { .vs-piece, .vs-piece__t { animation: none; } }
+.vs-monm__main { margin: 0; display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px 12px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }
+.vs-monm__main dt { color: var(--muted); font-weight: 700; font-size: 14px; }
+.vs-monm__main dd { margin: 0; font-weight: 700; word-break: break-word; }
+.vs-monm__more summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
+.vs-monm .vs-strip__img { height: 150px; }
+.vs-monm > .stack > .btn { align-self: flex-start; }

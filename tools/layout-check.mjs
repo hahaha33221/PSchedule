@@ -414,6 +414,7 @@ for (const [role, steps, list] of RUNS) {
         await ev(`location.hash = "#/${from}"; 1`); await settle(); const at = await ev("location.hash"); if (at !== `#/${to}`) bad.push(`#/${from} → ${at}`); }
       note(`${role}${tag(steps)} 숨긴 화면 주소`, 360, bad); } }
 }
+let MIDNAME = "";
 /* ---- 봉사자 사이트 개편 (#/vs, 팀 봉사자 전용): 새 화면을 켜고 관리자 목록 계정(lc-lead, 팀)·보기만 하는 팀 봉사자(lc-team)·직원 관리자. 부서 봉사자는 예전 화면 ---- */
 if (!ROLE || ROLE.startsWith("vs")) {
   await call("/vs/site", "PUT", { on: true });
@@ -435,6 +436,9 @@ if (!ROLE || ROLE.startsWith("vs")) {
   await post("/vs/defects", { date: day(-1), note: "점이 있는 실", data: PNG }, A);
   const al = (await post("/vs/albums", { date: day(-5), note: LONG }, A)).id;
   for (let i = 0; i < 3; i++) await post(`/vs/albums/${al}/photos`, { data: PNG }, A);
+  MIDNAME = db.prepare("SELECT name FROM monasteries WHERE id = ?").get(mid).name;
+  const al2 = (await post("/vs/albums", { date: day(-3), note: "수도회 사진", monasteryId: mid }, A)).id;
+  for (let i = 0; i < 2; i++) await post(`/vs/albums/${al2}/photos`, { data: PNG }, A);
   for (const k of ["opinion", "thread", "mon"]) await post(`/vs/posts/${k}`, { body: `${LONG} 글 내용\n둘째 줄` }, V);
   // 봉사자: 예전 API 는 막힘(연락처가 나가지 않게), 입력은 403, 참석·글쓰기는 됨. 직원 관리자도 목록에 없으면 입력 403
   const st = async (path, method = "GET", body, token) => (await fetch(`${B}/api${path}`, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined })).status;
@@ -454,7 +458,8 @@ if (!ROLE || ROLE.startsWith("vs")) {
         const key = `${label} ${path}`;
         if (ONLY && !key.includes(ONLY)) continue;
         await ev(`location.hash = "#/${path}"; document.querySelector(".push-ask")?.remove(); 1`); await settle(); await sleep(150);
-        if (path === "vs/edu/mon") await ev(`document.querySelector(".vs-mon__row")?.click(); 1`);
+        // 퍼즐: 조각 글자가 조각 밖으로 넘치지 않음
+        if (path === "vs/edu/mon") { await sleep(1500); const over = await ev(`[...document.querySelectorAll(".vs-piece__t > span")].filter((t) => { const a = t.parentElement.getBoundingClientRect(), b = t.getBoundingClientRect(); return b.left < a.left - 1 || b.right > a.right + 1 || b.top < a.top - 1 || b.bottom > a.bottom + 1; }).length`); if (over) note(`${label} vs 퍼즐 글자 넘침`, w, [String(over)]); }
         if (path === "vs/edu/cal") await ev(`document.querySelector(".vs-cal__cell.has-ev")?.click(); 1`);
         // 홈 = 캘린더(교육 일정 + 검수 봉사일) + 바로 아래 택배 현황
         if (path === "vs") { const o = await ev(`(() => { const t = [...document.querySelectorAll(".vs-card")].map((e) => e.querySelector(".vs-head__title")?.textContent.trim()); return [t.slice(0, 2).join(","), !!document.querySelector(".vs-cal__ev--inspect"), !!document.querySelector(".vs-cal__detail .vs-scard")].join("/"); })()`);
@@ -474,10 +479,15 @@ if (!ROLE || ROLE.startsWith("vs")) {
         if (role !== "leader" && m.edit) bad.push(`보기만 하는 계정에 입력 단추 ${m.edit}개`);
         if (m.title !== "2027 WYD 묵주만들기 봉사자") bad.push(`제목 '${m.title}'`);
         // 수도회 고정 번호: 목록·검수 기록·택배의 수도회 이름은 '12. 수도회명'
-        if (/edu\/mon|inspect\/(records|ship)/.test(path)) { const names = await ev(`[...document.querySelectorAll(".vs-mon__name, .vs-table td[data-label='수도회'], .vs-table td[data-label='수도회·보낸 곳']")].map((e) => e.innerText.trim()).filter((t) => t && t !== "-" && !/업체/.test(t))`);
+        if (/edu\/mon|inspect\/(records|ship)/.test(path)) { const names = await ev(`[...document.querySelectorAll(".vs-piece__t > span, .vs-table td[data-label='수도회'], .vs-table td[data-label='수도회·보낸 곳']")].map((e) => e.innerText.trim()).filter((t) => t && t !== "-" && !/업체/.test(t))`);
           const no = names.filter((t) => !/^\d+\. /.test(t)); if (!names.length || no.length) bad.push(`번호 없는 수도회 ${no.slice(0, 2).join(", ") || "(목록 없음)"}`); }
+        // 사진이 실제로 보이는지 (주소가 잘못되면 빈 그림)
+        await sleep(300); const broken = await ev(`[...document.querySelectorAll("main img")].filter((i) => i.getClientRects().length && (!i.getAttribute("src") || (i.complete && !i.naturalWidth))).length`); if (broken) bad.push(`안 보이는 사진 ${broken}장`);
         note(key, w, bad);
         await shot(`${label}-${path.replace(/\//g, "_")}-${w}`);
+        // 퍼즐 조각을 누르면 수도회 창 (수도회명·다녀온 날짜·사람·사진, 자세히 접기)
+        if (path === "vs/edu/mon") { const r = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); const p = [...document.querySelectorAll("button.vs-piece")].find((b) => b.title.endsWith(" " + ${JSON.stringify(MIDNAME)})) || document.querySelector("button.vs-piece"); if (!p) return "조각 없음"; p.focus(); p.click(); await s(900); const d = document.querySelector("dialog[open]"); if (!d) return "창 없음"; const imgs = [...d.querySelectorAll("img")]; return [d.querySelector("dt")?.textContent, !!d.querySelector("details.vs-monm__more"), imgs.length, imgs.filter((i) => i.naturalWidth).length].join("/"); })()`);
+          dialogs++; if (!/^다녀온 날짜\/true\/([1-9]\d*)\/\1$/.test(r)) note(`${label} vs 퍼즐 창`, w, [r]); else note(`${label} vs 퍼즐 창`, w, await ev(FIND)); await shot(`${label}-vs_edu_mon-${w}-창`); await ev(`document.querySelector("dialog[open]")?.close(); 1`); }
         // 관리자: 입력 창을 열어 보기 (저장하지 않음)
         if (role === "leader") {
           const n = await ev(`(window.__t = [...document.querySelectorAll("main button")].filter((b) => b.getClientRects().length && /^\\+ |^고치기$|^결과 입력하기$|^일정 만들기$/.test(b.textContent.trim())).slice(0, 3)).length`);
