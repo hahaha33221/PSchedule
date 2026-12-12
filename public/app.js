@@ -9913,7 +9913,7 @@
     // 봉사자 사이트 개편 (public/vsite.js, 팀 봉사자 전용): 팀 봉사자는 새 화면을 켜 두면(기본) 늘, 직원 관리자·관리자 목록에 있는 직원은 #/vs 에서. 부서 봉사자는 예전 화면
     if (window.VSite && ((state.user.role === "volunteer" && state.user.volKind === "team" && state.user.vsSite) || ((isAdmin() || state.user.vsAdmin) && route().name === "vs"))) {
       if (state.volPreview) { state.volPreview = ""; try { sessionStorage.removeItem("ps.volPreview"); } catch (e) { /* 무시 */ } }
-      volunteerTheme(false); closeDialog(); closePop(); layout.main = null;
+      volunteerTheme(true, true); closeDialog(); closePop(); layout.main = null; // 새 화면 = 팀 봉사자 파트: 초록 테마
       // 부서·팀 권한이 둘 다 있는 계정: 새 화면에서 부서 화면으로 바꾸기
       const toDept = state.user.role === "volunteer" && (state.user.volKinds || []).includes("dept") ? async () => { const r = await api("/vol-mode", { method: "POST", body: { mode: "dept" } }); state.user = r.user; state.volMenu = null; location.hash = "#/vhome"; render(); } : null;
       return window.VSite.render({ h, api, toast, openDialog, closeDialog, confirmDialog, logout, toDept, user: state.user, decodeImage, blobToBase64, authPhotoSrc, staffLink: state.user.role !== "volunteer" });

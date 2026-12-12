@@ -116,6 +116,33 @@ export function addVsTables(db) {
   col("rosary_qty", "INTEGER");
   col("product", "TEXT NOT NULL DEFAULT ''");
   col("return_qty", "INTEGER");
+  // 검수 봉사일(team_shifts)의 묵주 수량 (빈 칸)
+  if (!has("team_shifts", "vs_qty")) db.exec("ALTER TABLE team_shifts ADD COLUMN vs_qty INTEGER");
+  db.exec(`
+    -- 검수 결과 기록 (검수 봉사일마다 하나, 검수 결과 입력 목록 vs_inspectors 만 적음)
+    CREATE TABLE IF NOT EXISTS vs_shift_results (
+      shift_id   INTEGER PRIMARY KEY REFERENCES team_shifts(id) ON DELETE CASCADE,
+      attendees  TEXT NOT NULL DEFAULT '',
+      target     INTEGER NOT NULL DEFAULT 0,
+      ok         INTEGER NOT NULL DEFAULT 0,
+      bad        INTEGER NOT NULL DEFAULT 0,
+      undone     INTEGER NOT NULL DEFAULT 0,
+      mime       TEXT,
+      data       BLOB,
+      updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    -- 검수 기준 항목별 예시 사진 (item = 기준 줄 번호)
+    CREATE TABLE IF NOT EXISTS vs_rule_photos (
+      id         INTEGER PRIMARY KEY,
+      kind       TEXT NOT NULL DEFAULT 'inspect',
+      item       INTEGER NOT NULL,
+      mime       TEXT NOT NULL,
+      data       BLOB NOT NULL,
+      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
 }
 
 // 상단 고정 안내 (관리자가 고칠 수 있음, settings vs_rule_thread · vs_rule_inspect)
@@ -159,6 +186,9 @@ export function createVsite(db, h) {
   const setSetting = (k, v) => db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(k, v);
   const adminIds = () => { try { const v = JSON.parse(setting("vs_admins") || "[]"); return Array.isArray(v) ? v.filter(Number.isInteger) : []; } catch { return []; } };
   const isAdmin = (u) => !!u && adminIds().includes(u.id);
+  // 검수 결과 입력 목록 (settings vs_inspectors = 계정 id 배열, 관리자 목록과 따로)
+  const inspectorIds = () => { try { const v = JSON.parse(setting("vs_inspectors") || "[]"); return Array.isArray(v) ? v.filter(Number.isInteger) : []; } catch { return []; } };
+  const isInspector = (u) => !!u && inspectorIds().includes(u.id);
   const siteOn = () => setting("vs_site") !== "0";
   // 새 화면을 쓸 수 있는 계정: 팀 봉사자(지금 쓰는 쪽이 팀), 직원 관리자(미리보기), 관리자 목록에 있는 사람. 부서 봉사자는 못 씀
   const canUse = (u) => !!u && ((u.volunteer && u.vol_kind === "team") || (!u.volunteer && u.role === "admin") || isAdmin(u));
@@ -226,14 +256,21 @@ export function createVsite(db, h) {
   const shifts = () => {
     const us = new Map();
     for (const x of db.prepare("SELECT x.shift_id, u.id, u.name FROM team_shift_users x JOIN users u ON u.id = x.user_id ORDER BY u.name").all()) { if (!us.has(x.shift_id)) us.set(x.shift_id, []); us.get(x.shift_id).push({ userId: x.id, name: x.name }); }
-    return db.prepare("SELECT id, date, start_time, end_time, need, note FROM team_shifts ORDER BY date, start_time, id").all()
-      .map((x) => ({ id: x.id, date: x.date, startTime: x.start_time || "", endTime: x.end_time || "", need: x.need, note: x.note, people: us.get(x.id) || [] }));
+    const res = new Map(db.prepare("SELECT shift_id, attendees, target, ok, bad, undone, data IS NOT NULL AS photo FROM vs_shift_results").all().map((r) => [r.shift_id, { attendees: r.attendees, target: r.target, ok: r.ok, bad: r.bad, undone: r.undone, photo: !!r.photo }]));
+    return db.prepare("SELECT id, date, start_time, end_time, need, note, vs_qty FROM team_shifts ORDER BY date, start_time, id").all()
+      .map((x) => ({ id: x.id, date: x.date, startTime: x.start_time || "", endTime: x.end_time || "", need: x.need, note: x.note, qty: x.vs_qty ?? null, people: us.get(x.id) || [], result: res.get(x.id) || null }));
   };
+  // 검수 현황: 완료 = 결과의 판매 가능 + 판매 불가, 앞으로 = 결과가 없는 검수 일정의 묵주 수량 + 결과의 '검수하지 못했어요'
+  const inspStats = (list) => ({
+    done: list.reduce((n, x) => n + (x.result ? x.result.ok + x.result.bad : 0), 0),
+    left: list.reduce((n, x) => n + (x.result ? x.result.undone : x.qty || 0), 0)
+  });
   const rule = (k) => setting(`vs_rule_${k}`) ?? RULE_DEFAULT[k];
   const SECTIONS = {
     home: (u, admin) => {
       const ship = shipRows();
-      return { events: events(), shifts: shifts(), ship: { in: ship.filter((s) => s.dir === "in").length, out: ship.filter((s) => s.dir === "out").length, recent: ship.slice(0, 6) } };
+      const sh = shifts();
+      return { events: events(), shifts: sh, stats: inspStats(sh), ship: { in: ship.filter((s) => s.dir === "in").length, out: ship.filter((s) => s.dir === "out").length, recent: ship.slice(0, 6) } };
     },
     edu: () => ({ events: events(), albums: albums(), monasteries: monRows().map(monOut) }),
     thread: () => ({
@@ -243,7 +280,8 @@ export function createVsite(db, h) {
       defects: defectPhotos(), posts: postRows("thread")
     }),
     inspect: () => ({
-      rule: rule("inspect"), shifts: shifts(),
+      rule: rule("inspect"), ...(() => { const sh = shifts(); return { shifts: sh, stats: inspStats(sh) }; })(),
+      rulePhotos: db.prepare("SELECT id, item FROM vs_rule_photos WHERE kind = 'inspect' ORDER BY id").all(),
       monasteries: monRows().map((m) => ({ id: m.id, no: m.no ?? null, name: m.name })),
       records: db.prepare("SELECT i.id, i.date, i.monastery_id AS monasteryId, m.name AS mon, m.no AS mon_no, i.recv, i.pass, i.fail, i.note FROM vs_inspections i LEFT JOIN monasteries m ON m.id = i.monastery_id ORDER BY i.date DESC, i.id DESC").all()
         .map(({ mon_no, ...r }) => ({ ...r, mon: monLabel(mon_no, r.mon) })),
@@ -301,7 +339,7 @@ export function createVsite(db, h) {
     const admin = isAdmin(user);
     const need = () => { if (!admin) throw forbid("이 기록은 관리자만 입력할 수 있어요."); };
     let m;
-    if (method === "GET" && (m = path.match(/^\/api\/vs\/(home|edu|thread|inspect|comm)$/))) return send(res, 200, { admin, me: { id: user.id, name: user.name }, ...SECTIONS[m[1]](user, admin) });
+    if (method === "GET" && (m = path.match(/^\/api\/vs\/(home|edu|thread|inspect|comm)$/))) return send(res, 200, { admin, inspector: isInspector(user), me: { id: user.id, name: user.name }, ...SECTIONS[m[1]](user, admin) });
 
 
     // 게시판 글쓰기: 누구나 (의견 게시판 = 기존 board_posts, 실봉사자·수도회 소통 = vs_posts). 지우기는 관리자만
@@ -322,9 +360,9 @@ export function createVsite(db, h) {
     }
 
     // 사진 보기 (로그인한 계정 누구나)
-    if ((m = path.match(/^\/api\/vs\/photo\/(album|defect|crit)\/(\d+)$/)) && method === "GET") {
-      const t = { album: "vs_album_photos", defect: "vs_defect_photos", crit: "thread_criteria_photos" }[m[1]];
-      const ph = db.prepare(`SELECT mime, data FROM ${t} WHERE id = ?${m[1] === "crit" ? " AND kind = 'bad'" : ""}`).get(Number(m[2]));
+    if ((m = path.match(/^\/api\/vs\/photo\/(album|defect|crit|rule|result)\/(\d+)$/)) && method === "GET") {
+      const t = { album: "vs_album_photos", defect: "vs_defect_photos", crit: "thread_criteria_photos", rule: "vs_rule_photos", result: "vs_shift_results" }[m[1]];
+      const ph = db.prepare(`SELECT mime, data FROM ${t} WHERE ${m[1] === "result" ? "shift_id" : "id"} = ?${m[1] === "crit" ? " AND kind = 'bad'" : m[1] === "result" ? " AND data IS NOT NULL" : ""}`).get(Number(m[2]));
       if (!ph) throw missing("사진");
       return sendPhoto(res, ph);
     }
@@ -343,17 +381,45 @@ export function createVsite(db, h) {
       return send(res, 200, { on: !had, shifts: shifts() });
     }
 
+    // 검수 결과 입력: 검수 결과 입력 목록(vs_inspectors)만. 판매 가능 + 판매 불가 + 검수 못 함 = 오늘 목표
+    if ((m = path.match(/^\/api\/vs\/shifts\/(\d+)\/result$/)) && method === "PUT") {
+      if (!isInspector(user)) throw forbid("검수 결과는 정해진 봉사자만 입력할 수 있어요.");
+      const sh = db.prepare("SELECT id FROM team_shifts WHERE id = ?").get(Number(m[1]));
+      if (!sh) throw missing("검수 일정");
+      const b = await readBig(req);
+      const v = { attendees: str(b.attendees, 500), target: int(b.target, "오늘 목표", bad), ok: int(b.ok, "판매 가능", bad), bad: int(b.bad, "판매 불가", bad), undone: int(b.undone, "검수 못 한 수량", bad) };
+      if (v.ok + v.bad + v.undone !== v.target) throw bad("검수하기로 한 수량과 완료된 수량이 맞지 않아요.");
+      const ph = b.photo ? photoOf({ data: b.photo }) : null;
+      db.prepare(`INSERT INTO vs_shift_results (shift_id, attendees, target, ok, bad, undone, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(shift_id) DO UPDATE SET attendees = excluded.attendees, target = excluded.target, ok = excluded.ok, bad = excluded.bad, undone = excluded.undone, updated_by = excluded.updated_by, updated_at = datetime('now')`)
+        .run(sh.id, v.attendees, v.target, v.ok, v.bad, v.undone, user.id);
+      if (ph) db.prepare("UPDATE vs_shift_results SET mime = ?, data = ? WHERE shift_id = ?").run(ph.mime, ph.buf, sh.id);
+      if (b.removePhoto && !ph) db.prepare("UPDATE vs_shift_results SET mime = NULL, data = NULL WHERE shift_id = ?").run(sh.id);
+      return send(res, 200, { ok: true });
+    }
+
     // ---- 여기부터 관리자만 ----
+    if (path === "/api/vs/rule-photos" && method === "POST") {
+      need();
+      const b = await readBig(req), item = int(b.item, "기준 번호", bad), { buf, mime } = photoOf(b);
+      if (db.prepare("SELECT COUNT(*) AS n FROM vs_rule_photos WHERE kind = 'inspect' AND item = ?").get(item).n >= 6) throw bad("한 기준에 사진은 6장까지예요.");
+      return send(res, 201, { id: Number(db.prepare("INSERT INTO vs_rule_photos (kind, item, mime, data, created_by) VALUES ('inspect', ?, ?, ?, ?)").run(item, mime, buf, user.id).lastInsertRowid) });
+    }
+    if ((m = path.match(/^\/api\/vs\/rule-photos\/(\d+)$/)) && method === "DELETE") {
+      need();
+      if (!db.prepare("DELETE FROM vs_rule_photos WHERE id = ?").run(Number(m[1])).changes) throw missing("사진");
+      return send(res, 204);
+    }
     if ((m = path.match(/^\/api\/vs\/shifts(?:\/(\d+))?$/)) && method !== "GET") {
       need();
       const id = m[1] ? Number(m[1]) : null;
       if (method === "DELETE" && id) { if (!db.prepare("DELETE FROM team_shifts WHERE id = ?").run(id).changes) throw missing("검수 봉사일"); return send(res, 204); }
       const b = await readBig(req), tm = (v, l) => { const t = str(v, 5); if (t && !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) throw bad(`${l}을 확인해 주세요.`); return t; };
-      const v = [dateOf(b.date, bad), tm(b.startTime, "시작 시간"), int(b.need, "필요 인원", bad), str(b.note, 300), tm(b.endTime, "끝 시간")];
+      const v = [dateOf(b.date, bad), tm(b.startTime, "시작 시간"), int(b.need, "필요 인원", bad), str(b.note, 300), tm(b.endTime, "끝 시간"), int(b.qty, "묵주 수량", bad, true)];
       if (!v[2] || v[2] > 200) throw bad("필요 인원은 1~200명으로 적어 주세요.");
       if (v[4] && (!v[1] || v[4] <= v[1])) throw bad("끝 시간은 시작 시간보다 늦어야 해요.");
-      if (method === "POST" && !id) return send(res, 201, { id: Number(db.prepare("INSERT INTO team_shifts (date, start_time, need, note, end_time, created_by) VALUES (?, ?, ?, ?, ?, ?)").run(...v, user.id).lastInsertRowid) });
-      if (method === "PUT" && id) { if (!db.prepare("UPDATE team_shifts SET date = ?, start_time = ?, need = ?, note = ?, end_time = ? WHERE id = ?").run(...v, id).changes) throw missing("검수 봉사일"); return send(res, 200, { ok: true }); }
+      if (method === "POST" && !id) return send(res, 201, { id: Number(db.prepare("INSERT INTO team_shifts (date, start_time, need, note, end_time, vs_qty, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)").run(...v, user.id).lastInsertRowid) });
+      if (method === "PUT" && id) { if (!db.prepare("UPDATE team_shifts SET date = ?, start_time = ?, need = ?, note = ?, end_time = ?, vs_qty = ? WHERE id = ?").run(...v, id).changes) throw missing("검수 봉사일"); return send(res, 200, { ok: true }); }
     }
     if ((m = path.match(/^\/api\/vs\/rules\/(thread|inspect)$/)) && method === "PUT") {
       need();
@@ -456,18 +522,20 @@ export function createVsite(db, h) {
       return send(res, 200, { on: siteOn() });
     }
     // 관리자 목록 보기·바꾸기 (직원 관리자만). 서버 명령 admin.mjs vs-admin-add 와 같은 값
-    if (path === "/api/vs/admins" && (method === "GET" || method === "PUT")) {
+    // 검수 결과 입력 목록도 같은 방식 (admin.mjs vs-inspector-add)
+    if ((m = path.match(/^\/api\/vs\/(admins|inspectors)$/)) && (method === "GET" || method === "PUT")) {
       if (user.role !== "admin" || user.volunteer) throw forbid();
+      const key = m[1] === "admins" ? "vs_admins" : "vs_inspectors", read = m[1] === "admins" ? adminIds : inspectorIds;
       if (method === "PUT") {
         const b = await readBig(req);
         if (!Array.isArray(b.logins)) throw bad("아이디 목록을 확인해 주세요.");
         const ids = b.logins.map((l) => { const u = db.prepare("SELECT id FROM users WHERE login = ?").get(str(l, 40).toLowerCase()); if (!u) throw bad(`없는 아이디예요: ${l}`); return u.id; });
-        setSetting("vs_admins", JSON.stringify([...new Set(ids)]));
+        setSetting(key, JSON.stringify([...new Set(ids)]));
       }
-      return send(res, 200, { admins: adminIds().map((id) => db.prepare("SELECT login, name FROM users WHERE id = ?").get(id)).filter(Boolean) });
+      return send(res, 200, { [m[1]]: read().map((id) => db.prepare("SELECT login, name FROM users WHERE id = ?").get(id)).filter(Boolean) });
     }
     return send(res, 404, { error: "찾을 수 없어요." });
   }
 
-  return { route, isAdmin, adminIds, siteOn, canUse, setAdmins: (ids) => setSetting("vs_admins", JSON.stringify([...new Set(ids)])) };
+  return { route, isAdmin, adminIds, inspectorIds, siteOn, canUse, setAdmins: (ids) => setSetting("vs_admins", JSON.stringify([...new Set(ids)])), setInspectors: (ids) => setSetting("vs_inspectors", JSON.stringify([...new Set(ids)])) };
 }

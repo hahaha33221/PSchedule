@@ -418,6 +418,7 @@ for (const [role, steps, list] of RUNS) {
 if (!ROLE || ROLE.startsWith("vs")) {
   await call("/vs/site", "PUT", { on: true });
   await call("/vs/admins", "PUT", { logins: ["lc-lead"] });
+  await call("/vs/inspectors", "PUT", { logins: ["lc-lead"] });
   const A = tok.leader, V = tok.team;
   for (const [d, k, t] of [[0, "edu", "묵주 교육 (아주 긴 제목의 시험 교육 일정 이름이 좁은 칸에서 잘리는지)"], [3, "thread", "실 자르기"], [4, "inspect", "검수 봉사"]]) await post("/vs/events", { date: day(d), kind: k, title: t, detail: "10:00~12:00\n인원 10명\n준비물: 가위, 실" }, A);
   await post("/vs/supply", { date: day(-1), person: "봉사자 긴 이름 시험", skeins: 12345, note: "택배로 받음 아주 긴 비고 글자 시험" }, A);
@@ -426,8 +427,11 @@ if (!ROLE || ROLE.startsWith("vs")) {
   await post("/vs/ship", { date: day(-1), dir: "out", party: "외부 업체 아주 긴 이름", contents: "실·십자가 발송", qty: 50 }, A);
   await post("/vs/handovers", { date: day(-1), person: "봉사자 긴 이름 시험", kind: "return", item: "타래실", qty: 5 }, A);
   await post("/vs/notices", { title: "새 화면 안내 공지 제목이 길면", body: "내용" }, A);
-  await post("/vs/shifts", { date: day(0), startTime: "19:00", need: 3, note: "검수 봉사 메모" }, A);
-  await post("/vs/shifts", { date: day(2), startTime: "19:30", endTime: "21:00", need: 2 }, A);
+  await post("/vs/shifts", { date: day(0), startTime: "19:00", need: 3, qty: 100, note: "검수 봉사 메모" }, A);
+  const sh2 = (await post("/vs/shifts", { date: day(2), startTime: "10:00", endTime: "12:00", need: 2 }, A)).id;
+  await post("/vs/shifts", { date: day(3), startTime: "14:00", need: 4, qty: 1200 }, A);
+  await call(`/vs/shifts/${sh2}/result`, "PUT", { attendees: "가, 나, 다", target: 100, ok: 80, bad: 15, undone: 5, photo: PNG }, A);
+  await post("/vs/rule-photos", { item: 2, data: PNG }, A);
   await post("/vs/defects", { date: day(-1), note: "점이 있는 실", data: PNG }, A);
   const al = (await post("/vs/albums", { date: day(-5), note: LONG }, A)).id;
   for (let i = 0; i < 3; i++) await post(`/vs/albums/${al}/photos`, { data: PNG }, A);
@@ -438,7 +442,7 @@ if (!ROLE || ROLE.startsWith("vs")) {
   if (got !== "403,403,403,403,200,200,200,403,403,200") note("vs API 권한", 0, [got]);
   const edu = await call("/vs/edu", "GET", null, V);
   if (JSON.stringify(edu).match(/02-0000-0000|담당자 시험 이름/)) note("vs 연락처", 0, ["수도회 연락처가 응답에 있어요"]);
-  const VS = ["vs", "vs/edu/cal", "vs/edu/photos", "vs/edu/mon", "vs/thread/rule", "vs/thread/supply", "vs/thread/cut", "vs/thread/defect", "vs/thread/talk", "vs/inspect/rule", "vs/inspect/cal", "vs/inspect/records", "vs/inspect/ship", "vs/inspect/hand", "vs/comm/notice", "vs/comm/opinion", "vs/comm/mon"];
+  const VS = ["vs", "vs/edu/cal", "vs/edu/photos", "vs/edu/mon", "vs/thread/rule", "vs/thread/supply", "vs/thread/cut", "vs/thread/defect", "vs/thread/talk", "vs/inspect/need", "vs/inspect/cal", "vs/inspect/result", "vs/inspect/rule", "vs/inspect/records", "vs/inspect/ship", "vs/inspect/hand", "vs/comm/notice", "vs/comm/opinion", "vs/comm/mon"];
   for (const [role, label] of [["leader", "vsadmin"], ["team", "vs"], ["admin", "vsstaff"]]) {
     if (ROLE && ROLE !== label) continue;
     await cdp("Page.navigate", { url: `${B}/manifest.webmanifest` }); await sleep(150);
@@ -453,7 +457,7 @@ if (!ROLE || ROLE.startsWith("vs")) {
         if (path === "vs/edu/mon") await ev(`document.querySelector(".vs-mon__row")?.click(); 1`);
         if (path === "vs/edu/cal") await ev(`document.querySelector(".vs-cal__cell.has-ev")?.click(); 1`);
         // 홈 = 캘린더(교육 일정 + 검수 봉사일) + 바로 아래 택배 현황
-        if (path === "vs") { const o = await ev(`(() => { const t = [...document.querySelectorAll(".vs-card")].map((e) => e.querySelector(".vs-head__title")?.textContent.trim()); return [t.slice(0, 2).join(","), !!document.querySelector(".vs-cal__ev--inspect"), !!document.querySelector(".vs-cal__detail .vs-shift")].join("/"); })()`);
+        if (path === "vs") { const o = await ev(`(() => { const t = [...document.querySelectorAll(".vs-card")].map((e) => e.querySelector(".vs-head__title")?.textContent.trim()); return [t.slice(0, 2).join(","), !!document.querySelector(".vs-cal__ev--inspect"), !!document.querySelector(".vs-cal__detail .vs-scard")].join("/"); })()`);
           if (o !== "캘린더,택배 현황/true/true") note(`${label} vs 홈 구성`, w, [o]); }
         await sleep(120);
         views++;
@@ -461,7 +465,7 @@ if (!ROLE || ROLE.startsWith("vs")) {
         // 휴대폰: 아래 고정 탭바 5개(홈·교육·실·검수·소통), 표는 카드(머리글 숨김). 넓은 화면: 위 탭(고정 아님). 보기만 하는 봉사자에게는 입력·고치기·지우기 단추가 없음
         const m = await ev(`(() => { const n = document.querySelector(".vs-nav"), cs = n && getComputedStyle(n), L = [...document.querySelectorAll(".vs-nav__link")].filter((e) => e.getClientRects().length).map((e) => e.innerText.trim());
           const heads = [...document.querySelectorAll(".vs-table thead")].filter((e) => e.getClientRects().length).length;
-          const edit = [...document.querySelectorAll("main button")].filter((b) => b.getClientRects().length && /추가|올리기$|고치기|지우기/.test(b.textContent) && !b.closest(".vs-write")).length;
+          const edit = [...document.querySelectorAll("main button")].filter((b) => b.getClientRects().length && /추가|올리기$|고치기|지우기|만들기|결과 입력/.test(b.textContent) && !b.closest(".vs-write")).length;
           const title = document.querySelector(".vs-top__brand")?.innerText.trim();
           return { fixed: cs?.position === "fixed", bottom: n ? Math.round(innerHeight - n.getBoundingClientRect().bottom) : -1, links: L.join(","), heads, edit, title }; })()`);
         if (w < 768 && (!m.fixed || m.bottom > 1 || m.links !== "홈,교육,실,검수,소통")) bad.push(`아래 탭바 ${m.fixed ? "" : "고정 아님 "}${m.links}`);
@@ -476,7 +480,7 @@ if (!ROLE || ROLE.startsWith("vs")) {
         await shot(`${label}-${path.replace(/\//g, "_")}-${w}`);
         // 관리자: 입력 창을 열어 보기 (저장하지 않음)
         if (role === "leader") {
-          const n = await ev(`(window.__t = [...document.querySelectorAll("main button")].filter((b) => b.getClientRects().length && /^\\+ |^고치기$/.test(b.textContent.trim())).slice(0, 2)).length`);
+          const n = await ev(`(window.__t = [...document.querySelectorAll("main button")].filter((b) => b.getClientRects().length && /^\\+ |^고치기$|^결과 입력하기$|^일정 만들기$/.test(b.textContent.trim())).slice(0, 3)).length`);
           for (let i = 0; i < n; i++) {
             const label2 = await ev(`(() => { const t = window.__t[${i}]; if (!t?.isConnected) return ""; t.click(); return t.textContent.trim().slice(0, 14); })()`);
             await sleep(160);
@@ -504,11 +508,11 @@ if (!ROLE || ROLE.startsWith("vs")) {
     await cdp("Page.navigate", { url: `${B}/manifest.webmanifest` }); await sleep(150);
     await ev(`localStorage.clear(); localStorage.setItem("ps.token", ${JSON.stringify(tok.team)}); 1`);
     await cdp("Page.navigate", { url: `${B}/#/vs` }); await sleep(900); await settle();
-    const r1 = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); const cnt = () => document.querySelector(".vs-shift__count")?.textContent || "봉사일 없음"; const go = () => [...document.querySelectorAll(".vs-shift button")].find((b) => /신청/.test(b.textContent));
-      const before = cnt(); go()?.click(); await s(700);
-      const mid = cnt(), named = [...document.querySelectorAll(".vs-shift .vs-name")].some((e) => e.textContent === "팀봉사자시험"), cell = document.querySelector(".vs-cal__cell.is-on .vs-cal__ev--inspect")?.textContent; go()?.click(); await s(700);
-      return [before, mid, named, cell, cnt()].join("/"); })()`);
-    if (r1 !== "필요 3명 · 신청 0명/필요 3명 · 신청 1명/true/19:00 검수 1/3/필요 3명 · 신청 0명") note("vs 검수 봉사 신청", 360, [r1]);
+    const r1 = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); const D = ".vs-cal__detail"; const cnt = () => document.querySelector(D + " .vs-scard__people")?.textContent || "일정 없음"; const go = () => document.querySelector(D + " .vs-apply");
+      const before = cnt(), b0 = go()?.textContent; go()?.click(); await s(700);
+      const mid = cnt(), b1 = go()?.textContent; go()?.click(); await s(300); const ok = [...document.querySelectorAll("dialog[open] button")].find((b) => b.textContent.trim() === "신청 취소"); ok?.click(); await s(700);
+      return [before, b0, mid, b1, !!ok, cnt(), go()?.textContent].join("/"); })()`);
+    if (r1 !== "· 필요 인원 3명 · 신청 인원 0명/신청하기/· 필요 인원 3명 · 신청 인원 1명 (팀봉사자시험)/신청완료/true/· 필요 인원 3명 · 신청 인원 0명/신청하기") note("vs 검수 봉사 신청", 360, [r1]);
   }
 }
 

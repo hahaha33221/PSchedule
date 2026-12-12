@@ -14,6 +14,9 @@
  *   node server/admin.mjs vs-admins                          봉사자 사이트 관리자 목록 (입력 권한)
  *   node server/admin.mjs vs-admin-add <아이디>               봉사자 사이트 관리자에 넣기
  *   node server/admin.mjs vs-admin-remove <아이디>            봉사자 사이트 관리자에서 빼기
+ *   node server/admin.mjs vs-inspectors                      검수 결과 입력 목록
+ *   node server/admin.mjs vs-inspector-add <아이디|#id>       검수 결과 입력 목록에 넣기 (#26 처럼 계정 번호도 됨)
+ *   node server/admin.mjs vs-inspector-remove <아이디|#id>    검수 결과 입력 목록에서 빼기
  *   node server/admin.mjs vs-site on|off                     새 봉사자 화면 켜기·끄기 (off 면 예전 봉사자 화면)
  *   node server/admin.mjs vs-mon-import [--dry] [--add] < mon.json  수도회별 교육봉사 자료 비교·채우기 (tools/mon-xlsx-to-json.py 로 만든 JSON)
  *     비교: 이름이 같은 수도회의 교육일(첫 교육 일정)·배당물량(일정 수량 합)·주소 차이, 엑셀에만 / DB 에만 있는 수도회
@@ -311,21 +314,27 @@ switch (cmd) {
   }
 
   // 봉사자 사이트 관리자 목록 (settings vs_admins = 계정 id 배열). 직원·봉사자 계정 모두 넣을 수 있음
+  // 검수 결과 입력 목록 (settings vs_inspectors): 관리자 목록과 따로, 이 목록만 검수 결과를 적음
   case "vs-admins":
   case "vs-admin-add":
-  case "vs-admin-remove": {
-    const read = () => { try { const v = JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'vs_admins'").get()?.value || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
+  case "vs-admin-remove":
+  case "vs-inspectors":
+  case "vs-inspector-add":
+  case "vs-inspector-remove": {
+    const insp = cmd.startsWith("vs-inspector"), key = insp ? "vs_inspectors" : "vs_admins";
+    const read = () => { try { const v = JSON.parse(db.prepare("SELECT value FROM settings WHERE key = ?").get(key)?.value || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
     let ids = read();
-    if (cmd !== "vs-admins") {
+    if (!["vs-admins", "vs-inspectors"].includes(cmd)) {
       const login = String(args[0] || "").normalize("NFC").trim().toLowerCase();
-      const user = login && db.prepare("SELECT id, name FROM users WHERE login = ?").get(login);
-      if (!user) { console.error(`사용법: ${cmd} <아이디> (없는 아이디: '${login}')`); process.exit(1); }
-      ids = cmd === "vs-admin-add" ? [...new Set([...ids, user.id])] : ids.filter((x) => x !== user.id);
-      db.prepare("INSERT INTO settings (key, value) VALUES ('vs_admins', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(ids));
-      console.log(`${user.name} (${login}) ${cmd === "vs-admin-add" ? "넣음" : "뺌"}`);
+      const user = /^#\d+$/.test(login) ? db.prepare("SELECT id, name, login FROM users WHERE id = ?").get(Number(login.slice(1))) : login && db.prepare("SELECT id, name, login FROM users WHERE login = ?").get(login);
+      if (!user) { console.error(`사용법: ${cmd} <아이디|#계정번호> (없는 계정: '${login}')`); process.exit(1); }
+      const add = cmd.endsWith("-add");
+      ids = add ? [...new Set([...ids, user.id])] : ids.filter((x) => x !== user.id);
+      db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, JSON.stringify(ids));
+      console.log(`${user.name} (${user.login}) ${add ? "넣음" : "뺌"}`);
     }
-    const rows = ids.map((id) => db.prepare("SELECT login, name, volunteer FROM users WHERE id = ?").get(id)).filter(Boolean);
-    console.log(rows.length ? rows.map((u) => `${u.login}  ${u.name}  ${u.volunteer ? "봉사자" : "직원"}`).join("\n") : "(봉사자 사이트 관리자 없음: 아무도 입력할 수 없어요)");
+    const rows = ids.map((id) => db.prepare("SELECT id, login, name, volunteer, vol_kind FROM users WHERE id = ?").get(id)).filter(Boolean);
+    console.log(rows.length ? rows.map((u) => `#${u.id}  ${u.login}  ${u.name}  ${u.volunteer ? `봉사자(${u.vol_kind})` : "직원"}`).join("\n") : insp ? "(검수 결과 입력 목록 없음: 아무도 검수 결과를 적을 수 없어요)" : "(봉사자 사이트 관리자 없음: 아무도 입력할 수 없어요)");
     break;
   }
   case "vs-mon-import": {
