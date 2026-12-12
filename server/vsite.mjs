@@ -5,7 +5,7 @@
 
 export const VS_KINDS = ["edu", "thread", "inspect"];
 export const VS_STATES = ["soft", "mid", "hard"];
-export const PHOTO_MAX = 450 * 1024; // 가로 800px 정도로 줄인 JPEG
+export const PHOTO_MAX = 450 * 1024; // 화면은 46KB 안쪽으로 줄여 보냄 (운영 nginx 64KB 한도), 서버 한도는 넉넉히
 const BODY_MAX = 700 * 1024;
 
 // 표·칸 더하기 (openDb 에서 부름). 기존 행은 고치지 않음

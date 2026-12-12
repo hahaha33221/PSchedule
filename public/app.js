@@ -9916,7 +9916,7 @@
       volunteerTheme(true, true); closeDialog(); closePop(); layout.main = null; // 새 화면 = 팀 봉사자 파트: 초록 테마
       // 부서·팀 권한이 둘 다 있는 계정: 새 화면에서 부서 화면으로 바꾸기
       const toDept = state.user.role === "volunteer" && (state.user.volKinds || []).includes("dept") ? async () => { const r = await api("/vol-mode", { method: "POST", body: { mode: "dept" } }); state.user = r.user; state.volMenu = null; location.hash = "#/vhome"; render(); } : null;
-      return window.VSite.render({ h, api, toast, openDialog, closeDialog, confirmDialog, logout, toDept, user: state.user, decodeImage, blobToBase64, authPhotoSrc, staffLink: state.user.role !== "volunteer" });
+      return window.VSite.render({ h, api, toast, openDialog, closeDialog, confirmDialog, logout, toDept, user: state.user, decodeImage, shrinkImage, blobToBase64, authPhotoSrc, staffLink: state.user.role !== "volunteer" });
     }
     if (state.user.role === "volunteer" || state.volPreview) { closeDialog(); closePop(); return renderVolunteer(); }
     if (state.opsPerms === undefined) { state.opsPerms = null; quiet(loadOpsPerms()); } // 직원 메뉴 '수도회·물류' 를 보일지

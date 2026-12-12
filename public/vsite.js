@@ -9,11 +9,12 @@
   const KIND = { edu: "교육", thread: "실", inspect: "검수" };
   const STATE = { soft: "부드러움", mid: "중간딴딴", hard: "딴딴" };
   const FIRST_MONTH = "2026-09"; // 첫 교육(2026-09-06)이 있는 달
-  // 달력에서 고를 수 있는 달: 2026년 9월(또는 더 이른 기록) ~ 마지막 일정·택배가 있는 달(이번 달보다 이르면 이번 달, 검수 일정을 만드는 관리자는 2027년 8월까지)
+  // 달력에서 고를 수 있는 달: 2026년 9월(또는 더 이른 기록) ~ 마지막 일정·택배가 있는 달(다음 달보다 이르면 다음 달, 검수 일정을 만드는 관리자는 2027년 8월까지)
   const LAST_MONTH = "2027-08"; // WYD 2027 8월: 관리자가 검수 일정을 만들 수 있는 마지막 달
   const monthsOf = (dates, toAtLeast = "") => {
-    const ym = dates.filter((x) => /^\d{4}-\d{2}/.test(x || "")).map((x) => x.slice(0, 7)), now = todayK().slice(0, 7);
-    const from = [FIRST_MONTH, ...ym].sort()[0], to = [now, toAtLeast, ...ym].sort().at(-1), out = [];
+    const ym = dates.filter((x) => /^\d{4}-\d{2}/.test(x || "")).map((x) => x.slice(0, 7)), [ny, nm] = parts(todayK());
+    const next = nm === 12 ? `${ny + 1}-01` : `${ny}-${String(nm + 1).padStart(2, "0")}`; // 이번 달 + 1달은 언제나 (12월 → 다음 해 1월)
+    const from = [FIRST_MONTH, ...ym].sort()[0], to = [next, toAtLeast, ...ym].sort().at(-1), out = [];
     for (let [y, m] = parts(from + "-01"); `${y}-${String(m).padStart(2, "0")}` <= to; m === 12 ? (y++, m = 1) : m++) out.push(`${y}-${String(m).padStart(2, "0")}`);
     return out;
   };
@@ -95,20 +96,9 @@
     C.openDialog(title, body);
   }
 
-  // 사진: 가로 800px 정도로 줄여 JPEG (서버 450KB 안쪽)
-  async function shrink800(file) {
-    const bmp = await C.decodeImage(file);
-    if (!bmp) throw new Error("사진을 열지 못했어요. JPG 사진으로 다시 골라 주세요.");
-    let w = Math.min(800, bmp.width);
-    for (let round = 0; round < 5; round++) {
-      const c = document.createElement("canvas");
-      c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(bmp.height * (w / bmp.width)));
-      const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height);
-      for (const q of [0.82, 0.7, 0.6]) { const b = await new Promise((ok) => c.toBlob(ok, "image/jpeg", q)); if (b && b.size <= 440 * 1024) return C.blobToBase64(b); }
-      w *= 0.8;
-    }
-    throw new Error("사진을 충분히 줄이지 못했어요.");
-  }
+  // 사진: 다른 화면과 같이 긴 변 900px·JPEG 46KB 안쪽으로 줄여 올림 (운영 nginx 가 64KB 넘는 요청을 413 으로 막음, deploy/nginx-site.conf)
+  // HEIC 를 못 여는 브라우저(PC 크롬 등)는 JPG 로 올려 달라는 안내가 나옴
+  const shrink800 = async (file) => C.blobToBase64(await C.shrinkImage(file));
   function photoImg(url, alt, cls) {
     const img = h("img", { class: cls || "vs-photo", alt, loading: "lazy" });
     C.authPhotoSrc(url).then((u) => { if (u) img.src = u; });
