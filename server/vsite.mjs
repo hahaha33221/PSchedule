@@ -1,4 +1,4 @@
-// 봉사자 사이트 개편 (2026-12-12): 홈 + 1 교육봉사 · 2 실봉사 · 3 검수봉사 · 4 기타(소통)
+// 봉사자 사이트 개편 (2026-12-12, 팀 봉사자 전용): 홈 + 1 교육봉사 · 2 실봉사 · 3 검수봉사 · 4 기타(소통). 부서 봉사자는 예전 부서 화면 그대로
 // "조직위가 입력하고 봉사자는 보는" 방식. 입력은 관리자 목록(settings vs_admins = 계정 id 배열)에 있는 계정만,
 // 봉사자는 보기 + 참석 체크(로그인 이름) + 게시판 글쓰기(의견·실봉사자·수도회 소통)만.
 // 켜기·끄기: settings vs_site ('0' 이면 예전 봉사자 화면, 없거나 '1' 이면 새 화면). 표·칸은 더하기만 하고 기존 데이터는 그대로.
@@ -160,8 +160,8 @@ export function createVsite(db, h) {
   const adminIds = () => { try { const v = JSON.parse(setting("vs_admins") || "[]"); return Array.isArray(v) ? v.filter(Number.isInteger) : []; } catch { return []; } };
   const isAdmin = (u) => !!u && adminIds().includes(u.id);
   const siteOn = () => setting("vs_site") !== "0";
-  // 새 화면을 쓸 수 있는 계정: 봉사자 전부, 직원은 관리자(미리보기)와 관리자 목록에 있는 사람
-  const canUse = (u) => !!u && (u.volunteer || u.role === "admin" || isAdmin(u));
+  // 새 화면을 쓸 수 있는 계정: 팀 봉사자(지금 쓰는 쪽이 팀), 직원 관리자(미리보기), 관리자 목록에 있는 사람. 부서 봉사자는 못 씀
+  const canUse = (u) => !!u && ((u.volunteer && u.vol_kind === "team") || (!u.volunteer && u.role === "admin") || isAdmin(u));
 
   function readBig(req) {
     return new Promise((ok, fail) => {

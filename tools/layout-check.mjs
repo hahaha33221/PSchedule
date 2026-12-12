@@ -414,11 +414,11 @@ for (const [role, steps, list] of RUNS) {
         await ev(`location.hash = "#/${from}"; 1`); await settle(); const at = await ev("location.hash"); if (at !== `#/${to}`) bad.push(`#/${from} → ${at}`); }
       note(`${role}${tag(steps)} 숨긴 화면 주소`, 360, bad); } }
 }
-/* ---- 봉사자 사이트 개편 (#/vs): 새 화면을 켜고 관리자 목록 계정(lc-dept)·보기만 하는 봉사자(lc-team)·직원 관리자 ---- */
+/* ---- 봉사자 사이트 개편 (#/vs, 팀 봉사자 전용): 새 화면을 켜고 관리자 목록 계정(lc-lead, 팀)·보기만 하는 팀 봉사자(lc-team)·직원 관리자. 부서 봉사자는 예전 화면 ---- */
 if (!ROLE || ROLE.startsWith("vs")) {
   await call("/vs/site", "PUT", { on: true });
-  await call("/vs/admins", "PUT", { logins: ["lc-dept"] });
-  const A = tok.dept, V = tok.team;
+  await call("/vs/admins", "PUT", { logins: ["lc-lead"] });
+  const A = tok.leader, V = tok.team;
   for (const [d, k, t] of [[0, "edu", "묵주 교육 (아주 긴 제목의 시험 교육 일정 이름이 좁은 칸에서 잘리는지)"], [3, "thread", "실 자르기"], [4, "inspect", "검수 봉사"]]) await post("/vs/events", { date: day(d), kind: k, title: t, detail: "10:00~12:00\n인원 10명\n준비물: 가위, 실" }, A);
   await post("/vs/supply", { date: day(-1), person: "봉사자 긴 이름 시험", skeins: 12345, note: "택배로 받음 아주 긴 비고 글자 시험" }, A);
   await post("/vs/cut", { date: day(-1), person: "봉사자 긴 이름 시험", qty: 1234, state: "hard", note: "점 있는 실 따로" }, A);
@@ -432,12 +432,12 @@ if (!ROLE || ROLE.startsWith("vs")) {
   for (const k of ["opinion", "thread", "mon"]) await post(`/vs/posts/${k}`, { body: `${LONG} 글 내용\n둘째 줄` }, V);
   // 봉사자: 예전 API 는 막힘(연락처가 나가지 않게), 입력은 403, 참석·글쓰기는 됨. 직원 관리자도 목록에 없으면 입력 403
   const st = async (path, method = "GET", body, token) => (await fetch(`${B}/api${path}`, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined })).status;
-  const got = [await st("/ops/monasteries", "GET", null, V), await st("/board", "POST", { title: "x" }, V), await st("/vs/events", "POST", { date: day(0), kind: "edu", title: "x" }, V), await st("/vs/events", "POST", { date: day(0), kind: "edu", title: "x" }, admin), await st("/vs/attend", "POST", { date: "2026-12-13" }, V), await st("/vs/attend", "POST", { date: "2026-12-13" }, V), await st("/vs/edu", "GET", null, V), await st("/vs/edu", "GET", null, tok.staff)].join(",");
-  if (got !== "403,403,403,403,200,200,200,403") note("vs API 권한", 0, [got]);
+  const got = [await st("/ops/monasteries", "GET", null, V), await st("/board", "POST", { title: "x" }, V), await st("/vs/events", "POST", { date: day(0), kind: "edu", title: "x" }, V), await st("/vs/events", "POST", { date: day(0), kind: "edu", title: "x" }, admin), await st("/vs/attend", "POST", { date: "2026-12-13" }, V), await st("/vs/attend", "POST", { date: "2026-12-13" }, V), await st("/vs/edu", "GET", null, V), await st("/vs/edu", "GET", null, tok.staff), await st("/vs/edu", "GET", null, tok.dept), await st("/notices", "GET", null, tok.dept)].join(",");
+  if (got !== "403,403,403,403,200,200,200,403,403,200") note("vs API 권한", 0, [got]);
   const edu = await call("/vs/edu", "GET", null, V);
   if (JSON.stringify(edu).match(/02-0000-0000|담당자 시험 이름/)) note("vs 연락처", 0, ["수도회 연락처가 응답에 있어요"]);
   const VS = ["vs", "vs/edu/cal", "vs/edu/photos", "vs/edu/mon", "vs/thread/rule", "vs/thread/supply", "vs/thread/cut", "vs/thread/defect", "vs/thread/talk", "vs/inspect/rule", "vs/inspect/records", "vs/inspect/ship", "vs/inspect/hand", "vs/comm/notice", "vs/comm/opinion", "vs/comm/mon"];
-  for (const [role, label] of [["dept", "vsadmin"], ["team", "vs"], ["admin", "vsstaff"]]) {
+  for (const [role, label] of [["leader", "vsadmin"], ["team", "vs"], ["admin", "vsstaff"]]) {
     if (ROLE && ROLE !== label) continue;
     await cdp("Page.navigate", { url: `${B}/manifest.webmanifest` }); await sleep(150);
     await ev(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem("ps.token", ${JSON.stringify(tok[role])}); 1`);
@@ -462,7 +462,7 @@ if (!ROLE || ROLE.startsWith("vs")) {
         if (w < 768 && (!m.fixed || m.bottom > 1 || m.links !== "홈,교육,실,검수,소통")) bad.push(`아래 탭바 ${m.fixed ? "" : "고정 아님 "}${m.links}`);
         if (w >= 768 && m.fixed) bad.push("넓은 화면인데 탭바가 아래에 고정");
         if (w < 768 && m.heads) bad.push("휴대폰인데 표 머리글이 보여요 (카드가 아님)");
-        if (role !== "dept" && m.edit) bad.push(`보기만 하는 계정에 입력 단추 ${m.edit}개`);
+        if (role !== "leader" && m.edit) bad.push(`보기만 하는 계정에 입력 단추 ${m.edit}개`);
         if (m.title !== "2027 WYD 묵주만들기 봉사자") bad.push(`제목 '${m.title}'`);
         // 수도회 고정 번호: 목록·검수 기록·택배의 수도회 이름은 '12. 수도회명'
         if (/edu\/mon|inspect\/(records|ship)/.test(path)) { const names = await ev(`[...document.querySelectorAll(".vs-mon__name, .vs-table td[data-label='수도회'], .vs-table td[data-label='수도회·보낸 곳']")].map((e) => e.innerText.trim()).filter((t) => t && t !== "-" && !/업체/.test(t))`);
@@ -470,7 +470,7 @@ if (!ROLE || ROLE.startsWith("vs")) {
         note(key, w, bad);
         await shot(`${label}-${path.replace(/\//g, "_")}-${w}`);
         // 관리자: 입력 창을 열어 보기 (저장하지 않음)
-        if (role === "dept") {
+        if (role === "leader") {
           const n = await ev(`(window.__t = [...document.querySelectorAll("main button")].filter((b) => b.getClientRects().length && /^\\+ |^고치기$/.test(b.textContent.trim())).slice(0, 2)).length`);
           for (let i = 0; i < n; i++) {
             const label2 = await ev(`(() => { const t = window.__t[${i}]; if (!t?.isConnected) return ""; t.click(); return t.textContent.trim().slice(0, 14); })()`);
@@ -483,6 +483,15 @@ if (!ROLE || ROLE.startsWith("vs")) {
     }
     // 봉사자: 예전 주소는 새 홈(#/vs)으로
     if (!ONLY && role !== "admin") { const bad = []; for (const g of ["thome", "vhome", "tedu2", "n3-thread-crit", "alerts"]) { await ev(`location.hash = "#/${g}"; 1`); await sleep(500); const at = await ev("location.hash"); if (at !== "#/vs") bad.push(`#/${g} → ${at}`); } note(`${label} 예전 주소`, 360, bad); }
+  }
+  // 부서 봉사자: 새 화면을 켜도 예전 부서 화면 (#/vs 로 와도 새 화면이 아님)
+  if (!ONLY && (!ROLE || ROLE === "vsdept")) {
+    await cdp("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
+    await cdp("Page.navigate", { url: `${B}/manifest.webmanifest` }); await sleep(150);
+    await ev(`localStorage.clear(); sessionStorage.clear(); localStorage.setItem("ps.token", ${JSON.stringify(tok.dept)}); 1`);
+    await cdp("Page.navigate", { url: `${B}/#/vs` }); await sleep(900); await settle();
+    const r = await ev(`({ vs: !!document.querySelector(".vs"), side: !!document.querySelector(".side, .vol__main") })`);
+    if (r.vs || !r.side) note("vs 부서 봉사자", 360, [`새 화면 ${r.vs} · 예전 화면 ${r.side}`]);
   }
   // 참석 체크: 로그인 이름으로 참석 → 명단·인원 → 다시 누르면 취소 (휴대폰)
   if (!ONLY && !ROLE) {

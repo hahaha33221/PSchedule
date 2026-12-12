@@ -1419,27 +1419,29 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -XPOST -d '{"name":"x","url":"http://127.0.0.1/a.ics"}' $B/admin/calendars)" = 400
           curl -fs -H "$H" -XPOST $B/admin/backups | grep -q 'pschedule-'
           test -s /tmp/ps/backups/pschedule-*.db
-          # 봉사자 사이트 개편 (/api/vs): 켜면 봉사자는 예전 API 403(보기만·연락처 안 나감), 입력은 관리자 목록(vs_admins)만, 참석 체크·게시판 글쓰기는 누구나
+          # 봉사자 사이트 개편 (/api/vs, 팀 봉사자 전용): 켜면 팀 봉사자는 예전 API 403(보기만·연락처 안 나감), 입력은 관리자 목록(vs_admins)만, 참석 체크·게시판 글쓰기는 누구나. 부서 봉사자는 예전 화면·API 그대로, 새 화면 403
+          VSP=$(curl -fs -H "$H" -XPOST -d '{"login":"vsteam","name":"새화면팀","role":"team"}' $B/admin/users | node -pe 'JSON.parse(require("fs").readFileSync(0)).password')
+          TT=$(curl -fs -XPOST -H 'content-type: application/json' -d "{\"login\":\"vsteam\",\"password\":\"$VSP\",\"as\":\"team\"}" $B/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
           curl -fs -H "$H" -XPUT -d '{"on":true}' $B/vs/site | grep -q '"on":true'
-          curl -fs -H "$(bearer "$A8")" $B/me | grep -q '"vsSite":true'
-          test "$(lc '{"login":"vola","password":"volunteer-pass-1","as":"vol"}')" = 200
-          lg '{"login":"vola","password":"volunteer-pass-1","as":"staff"}' | grep -q '"as":"vol"'
-          test "$(lc '{"login":"master","password":"ci-pass-1","as":"vol"}')" = 403
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$A8")" $B/notices)" = 403
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$A8")" $B/ops/monasteries)" = 403
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$A8")" -XPOST -d '{"date":"2026-12-13","kind":"edu","title":"x"}' $B/vs/events)" = 403
+          curl -fs -H "$(bearer "$TT")" $B/me | grep -q '"vsSite":true'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" $B/notices)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" $B/ops/monasteries)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$A8")" $B/notices)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$A8")" $B/vs/home)" = 403
+          test "$(lc '{"login":"vola","password":"volunteer-pass-1","as":"volunteer"}')" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-13","kind":"edu","title":"x"}' $B/vs/events)" = 403
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -XPOST -d '{"date":"2026-12-13","kind":"edu","title":"x"}' $B/vs/events)" = 403
-          curl -fs -H "$H" -XPUT -d '{"logins":["vola"]}' $B/vs/admins | grep -q '"login":"vola"'
-          curl -fs -H "$(bearer "$A8")" $B/me | grep -q '"vsAdmin":true'
-          curl -fs -H "$(bearer "$A8")" -XPOST -d '{"date":"2026-12-13","kind":"edu","title":"교육","detail":"10시"}' $B/vs/events | grep -q '"id"'
-          curl -fs -H "$(bearer "$A8")" -XPOST -d '{"date":"2026-12-13"}' $B/vs/attend | grep -q '"on":true'
-          curl -fs -H "$(bearer "$A8")" $B/vs/home | grep -q '"2026-12-13":\[{"userId"'
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$A8")" -XPOST -d '{"date":"2026-12-12"}' $B/vs/attend)" = 400
-          curl -fs -H "$(bearer "$A8")" -XPOST -d '{"body":"의견"}' $B/vs/posts/opinion | grep -q '"ok":true'
-          curl -fs -H "$(bearer "$A8")" $B/vs/comm | grep -q '"body":"의견"'
-          curl -fs -H "$(bearer "$A8")" $B/vs/edu | node -e 'const s=require("fs").readFileSync(0,"utf8"),d=JSON.parse(s);if(!d.admin||!Array.isArray(d.monasteries)||/"phone"|contact_?[nN]ame/.test(s))process.exit(1)'
+          curl -fs -H "$H" -XPUT -d '{"logins":["vsteam"]}' $B/vs/admins | grep -q '"login":"vsteam"'
+          curl -fs -H "$(bearer "$TT")" $B/me | grep -q '"vsAdmin":true'
+          curl -fs -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-13","kind":"edu","title":"교육","detail":"10시"}' $B/vs/events | grep -q '"id"'
+          curl -fs -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-13"}' $B/vs/attend | grep -q '"on":true'
+          curl -fs -H "$(bearer "$TT")" $B/vs/home | grep -q '"2026-12-13":\[{"userId"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-12"}' $B/vs/attend)" = 400
+          curl -fs -H "$(bearer "$TT")" -XPOST -d '{"body":"의견"}' $B/vs/posts/opinion | grep -q '"ok":true'
+          curl -fs -H "$(bearer "$TT")" $B/vs/comm | grep -q '"body":"의견"'
+          curl -fs -H "$(bearer "$TT")" $B/vs/edu | node -e 'const s=require("fs").readFileSync(0,"utf8"),d=JSON.parse(s);if(!d.admin||!Array.isArray(d.monasteries)||/"phone"|contact_?[nN]ame/.test(s))process.exit(1)'
           curl -fs -H "$H" -XPUT -d '{"logins":[]}' $B/vs/admins | grep -q '"admins":\[\]'
-          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$A8")" -XPOST -d '{"date":"2026-12-13","kind":"edu","title":"x"}' $B/vs/events)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-13","kind":"edu","title":"x"}' $B/vs/events)" = 403
 
       - name: 배포 설정 검사
         run: |

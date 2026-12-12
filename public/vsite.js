@@ -1,4 +1,4 @@
-/* 봉사자 사이트 개편 (2026-12-12): 홈 + 1 교육봉사 · 2 실봉사 · 3 검수봉사 · 4 기타(소통)
+/* 봉사자 사이트 개편 (2026-12-12, 팀 봉사자 전용): 홈 + 1. 교육 · 2. 실 · 3. 검수(택배 포함) · 4. 소통
  * 조직위(관리자 목록)가 입력하고 봉사자는 보기 + 참석 체크 + 게시판 글쓰기만. API 는 /api/vs/* (server/vsite.mjs)
  * 주소: #/vs · #/vs/edu/cal · #/vs/edu/photos · #/vs/edu/mon · #/vs/thread/… · #/vs/inspect/… · #/vs/comm/…
  * app.js 가 window.VSite.render(ctx) 로 부름. ctx = { h, api, toast, openDialog, closeDialog, confirmDialog, logout, user, decodeImage, blobToBase64, authPhotoSrc, staffLink } */
@@ -12,10 +12,10 @@
   const MONTHS = [["2026-12", "2026년 12월"], ["2027-01", "2027년 1월"]];
   const SECTIONS = [
     { key: "home", label: "홈", short: "홈", ic: "M4 11l8-6.5 8 6.5V20H4z M10 20v-5h4v5" },
-    { key: "edu", label: "1. 교육봉사", short: "교육", ic: "M4 5h16v15H4z M4 10h16 M9 3v4 M15 3v4", subs: [["cal", "교육 캘린더"], ["photos", "지난 교육 사진"], ["mon", "수도회별 교육봉사"]] },
-    { key: "thread", label: "2. 실봉사", short: "실", ic: "M5 19c3-9 11-5 14-14 M7 7c2 2 4 1 6 4 M6 14c3 0 5 2 7 5", subs: [["rule", "실 작업 기준"], ["supply", "공급된 타래실"], ["cut", "자른 실"], ["defect", "불량실 사진 모음"], ["talk", "실봉사자 소통"]] },
-    { key: "inspect", label: "3. 검수봉사", short: "검수", ic: "M5 12.5l4 4 10-10", subs: [["rule", "검수 기준"], ["records", "검수 기록"], ["ship", "택배 입출고"], ["hand", "물품 전달·반납"]] },
-    { key: "comm", label: "4. 기타(소통)", short: "소통", ic: "M5 18.5V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8.5z", subs: [["notice", "공지"], ["opinion", "봉사자 의견 게시판"], ["mon", "수도회 소통"]] }
+    { key: "edu", label: "1. 교육", short: "교육", ic: "M4 5h16v15H4z M4 10h16 M9 3v4 M15 3v4", subs: [["cal", "교육 캘린더"], ["photos", "지난 교육 사진"], ["mon", "수도회별 교육봉사"]] },
+    { key: "thread", label: "2. 실", short: "실", ic: "M5 19c3-9 11-5 14-14 M7 7c2 2 4 1 6 4 M6 14c3 0 5 2 7 5", subs: [["rule", "실 작업 기준"], ["supply", "공급된 타래실"], ["cut", "자른 실"], ["defect", "불량실 사진 모음"], ["talk", "실봉사자 소통"]] },
+    { key: "inspect", label: "3. 검수(택배 포함)", short: "검수", ic: "M5 12.5l4 4 10-10", subs: [["rule", "검수 기준"], ["records", "검수 기록"], ["ship", "택배 입출고"], ["hand", "물품 전달·반납"]] },
+    { key: "comm", label: "4. 소통", short: "소통", ic: "M5 18.5V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8.5z", subs: [["notice", "공지"], ["opinion", "봉사자 의견 게시판"], ["mon", "수도회 소통"]] }
   ];
 
   let C = null, seq = 0, cache = {};
@@ -124,6 +124,7 @@
       h("div", { class: "vs-top__me" }, [
         h("span", { class: "vs-top__name", text: `${C.user.name}님` + (C.admin ? " · 관리자" : "") }),
         C.staffLink ? h("a", { class: "btn btn--ghost btn--sm", href: "#/today", text: "직원 화면" }) : null,
+        C.toDept ? btn("부서 화면", () => C.toDept().catch((e) => C.toast(e.message))) : null,
         btn("로그아웃", () => C.logout())
       ])
     ]);
@@ -193,7 +194,7 @@
   }
   const shipLine = (s) => h("li", { class: "vs-ship" }, [h("span", { class: "vs-ev__date", text: md(s.date) }), h("span", { class: `vs-dir vs-dir--${s.dir}`, text: s.dir === "in" ? "들어옴" : "나감" }), h("span", { class: "vs-ship__main", text: [s.party, s.contents].filter(Boolean).join(" · ") || "-" }), s.qty != null ? h("b", { class: "vs-ship__qty", text: num(s.qty) }) : null]);
 
-  /* ---------- 1. 교육봉사 ---------- */
+  /* ---------- 1. 교육 ---------- */
   function pageEdu(d, sub, reload) {
     if (sub === "photos") return eduPhotos(d, reload);
     if (sub === "mon") return eduMons(d, reload);
@@ -295,7 +296,7 @@
     return card([head("수도회별 교육봉사", C.admin ? btn("+ 수도회 추가", () => monForm(null, reload), "btn btn--primary btn--sm") : null), box]);
   }
 
-  /* ---------- 2. 실봉사 ---------- */
+  /* ---------- 2. 실 ---------- */
   function ruleBox(kind, text, open, reload) {
     const edit = () => formDialog(kind === "thread" ? "실 작업 기준 고치기" : "검수 기준 고치기", [{ key: "text", label: "안내 (줄마다 한 가지)", type: "textarea", rows: 8, value: text, required: true }], async (v) => { await C.api(`/vs/rules/${kind}`, { method: "PUT", body: v }); C.toast("저장했어요."); reload(); });
     const lines = text.split("\n").filter((l) => l.trim());
@@ -356,7 +357,7 @@
     ]))) : empty("아직 글이 없어요.")]);
   }
 
-  /* ---------- 3. 검수봉사 ---------- */
+  /* ---------- 3. 검수(택배 포함) ---------- */
   function pageInspect(d, sub, reload) {
     const rule = ruleBox("inspect", d.rule, sub === "rule" || innerWidth >= 768, reload);
     if (sub === "rule") return [rule];
@@ -393,7 +394,7 @@
         { actions: adminActs("/vs/handovers", "전달·반납 기록", F, reload) })]);
   }
 
-  /* ---------- 4. 기타(소통) ---------- */
+  /* ---------- 4. 소통 ---------- */
   function pageComm(d, sub, reload) {
     if (sub === "opinion") return board("봉사자 의견 게시판", "opinion", d.opinions, reload);
     if (sub === "mon") return board("수도회 소통", "mon", d.mon, reload);

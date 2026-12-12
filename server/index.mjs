@@ -4355,10 +4355,9 @@ async function api(req, res, path) {
     // 직원 · 부서 봉사자(물류) · 팀 봉사자(교육·검수): 고른 쪽과 계정이 다르면 맞는 쪽을 알려 줌
     // 봉사자 권한이 둘이면 부서·팀 어느 쪽으로든 들어옴
     const kinds = volKindsOf(user), allowed = !user.volunteer ? ["staff"] : kinds.map((k) => (k === "team" ? "team" : "volunteer"));
-    // 'vol' = 봉사자 (봉사자 사이트 개편: 부서·팀 구분 없이 한 버튼)
-    if (as === "vol" ? !user.volunteer : ["staff", "volunteer", "team"].includes(as) && !allowed.includes(as)) {
-      const kindOf = user.volunteer && (as === "staff" || as === "vol") && vsite.siteOn() ? "vol" : allowed[0];
-      return send(res, 403, { error: { staff: "직원 계정이에요.", vol: "봉사자 계정이에요.", volunteer: "부서 봉사자 계정이에요.", team: "팀 봉사자 계정이에요." }[kindOf], field: "as", as: kindOf });
+    if (["staff", "volunteer", "team"].includes(as) && !allowed.includes(as)) {
+      const kindOf = allowed[0];
+      return send(res, 403, { error: { staff: "직원 계정이에요.", volunteer: "부서 봉사자 계정이에요.", team: "팀 봉사자 계정이에요." }[kindOf], field: "as", as: kindOf });
     }
     const volMode = !user.volunteer ? "" : as === "team" ? "team" : as === "volunteer" ? "dept" : kinds[0];
     const token = crypto.randomBytes(32).toString("base64url");
@@ -4384,9 +4383,9 @@ async function api(req, res, path) {
   if (!user) return send(res, 401, { error: "로그인이 필요해요." });
   setActor(user);
   res.onChanged = changeLog.watch(path, method, user); // 성공하면 변경 내역에 남김 (아래 서버 입구)
-  // 봉사자 사이트 개편: 새 화면 API. 새 화면을 켜 두면(기본) 봉사자는 아래 예전 API 를 못 씀 (보기만 · 연락처가 나가지 않게)
+  // 봉사자 사이트 개편: 새 화면 API. 팀 봉사자 전용 — 새 화면을 켜 두면(기본) 팀 봉사자(지금 쓰는 쪽이 팀)는 아래 예전 API 를 못 씀 (보기만 · 연락처가 나가지 않게). 부서 봉사자는 예전 화면·API 그대로
   if (path.startsWith("/api/vs/")) return vsite.route(req, res, user, path, method, url);
-  if (user.volunteer && vsite.siteOn() && !((path === "/api/me" && method === "GET") || (["/api/logout", "/api/password", "/api/vol-mode"].includes(path) && method === "POST") || path.startsWith("/api/push/"))) {
+  if (user.volunteer && user.vol_kind === "team" && vsite.siteOn() && !((path === "/api/me" && method === "GET") || (["/api/logout", "/api/password", "/api/vol-mode"].includes(path) && method === "POST") || path.startsWith("/api/push/"))) {
     return send(res, 403, { error: "새 봉사자 화면에서 볼 수 있어요. 새로고침해 주세요." });
   }
   if (path === "/api/changes" || path.startsWith("/api/changes/")) return changesRoute(req, res, user, path, method, url);
