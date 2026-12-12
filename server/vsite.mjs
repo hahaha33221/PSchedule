@@ -198,13 +198,8 @@ export function createVsite(db, h) {
     // 기존 교육 일정(수도회 방문)은 보기만: 고치기는 직원 화면에서
     const edu = db.prepare(`SELECT s.id, s.date, s.title, s.start_time, s.end_time, s.place, s.note, m.name AS mon, m.no AS mon_no FROM vol_schedules s LEFT JOIN monasteries m ON m.id = s.monastery_id
       WHERE s.monastery_id IS NOT NULL AND s.table_only = 0 AND s.date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' ORDER BY s.date`).all()
-      .map((s) => ({ id: s.id, date: s.date, kind: "edu", title: s.mon ? `${monLabel(s.mon_no, s.mon)} 교육` : s.title, detail: [s.start_time && `${s.start_time}${s.end_time ? `~${s.end_time}` : ""}`, s.place, s.note].filter(Boolean).join(" · "), src: "sched" }));
+      .map((s) => ({ id: s.id, date: s.date, kind: "edu", time: s.start_time || "", title: s.mon ? `${monLabel(s.mon_no, s.mon)} 교육` : s.title, detail: [s.start_time && `${s.start_time}${s.end_time ? `~${s.end_time}` : ""}`, s.place, s.note].filter(Boolean).join(" · "), src: "sched" }));
     return [...own, ...edu].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  };
-  const attendAll = () => {
-    const by = {};
-    for (const a of db.prepare("SELECT date, user_id, name FROM vs_attend ORDER BY created_at, name").all()) (by[a.date] ||= []).push({ userId: a.user_id, name: a.name });
-    return by;
   };
   const shipRows = () => db.prepare(`SELECT s.id, s.direction, s.monastery_id, s.party_name, s.contents, s.qty, s.note, s.status,
       COALESCE(CASE WHEN s.direction = 'in' THEN s.arrived_date ELSE s.sent_date END, s.sent_date, s.arrived_date, substr(s.created_at, 1, 10)) AS date, m.name AS mon, m.no AS mon_no
@@ -227,11 +222,18 @@ export function createVsite(db, h) {
     return db.prepare("SELECT id, date, note FROM vs_albums ORDER BY date DESC, id DESC").all().map((a) => ({ ...a, photos: photos.get(a.id) || [] }));
   };
 
+  // 검수 봉사일(team_shifts)과 신청(team_shift_users): 예전 팀 '캘린더'와 같은 기록 (신청자는 이름만)
+  const shifts = () => {
+    const us = new Map();
+    for (const x of db.prepare("SELECT x.shift_id, u.id, u.name FROM team_shift_users x JOIN users u ON u.id = x.user_id ORDER BY u.name").all()) { if (!us.has(x.shift_id)) us.set(x.shift_id, []); us.get(x.shift_id).push({ userId: x.id, name: x.name }); }
+    return db.prepare("SELECT id, date, start_time, end_time, need, note FROM team_shifts ORDER BY date, start_time, id").all()
+      .map((x) => ({ id: x.id, date: x.date, startTime: x.start_time || "", endTime: x.end_time || "", need: x.need, note: x.note, people: us.get(x.id) || [] }));
+  };
   const rule = (k) => setting(`vs_rule_${k}`) ?? RULE_DEFAULT[k];
   const SECTIONS = {
     home: (u, admin) => {
       const ship = shipRows();
-      return { events: events(), attend: attendAll(), ship: { in: ship.filter((s) => s.dir === "in").length, out: ship.filter((s) => s.dir === "out").length, recent: ship.slice(0, 6) } };
+      return { events: events(), shifts: shifts(), ship: { in: ship.filter((s) => s.dir === "in").length, out: ship.filter((s) => s.dir === "out").length, recent: ship.slice(0, 6) } };
     },
     edu: () => ({ events: events(), albums: albums(), monasteries: monRows().map(monOut) }),
     thread: () => ({
@@ -241,7 +243,7 @@ export function createVsite(db, h) {
       defects: defectPhotos(), posts: postRows("thread")
     }),
     inspect: () => ({
-      rule: rule("inspect"),
+      rule: rule("inspect"), shifts: shifts(),
       monasteries: monRows().map((m) => ({ id: m.id, no: m.no ?? null, name: m.name })),
       records: db.prepare("SELECT i.id, i.date, i.monastery_id AS monasteryId, m.name AS mon, m.no AS mon_no, i.recv, i.pass, i.fail, i.note FROM vs_inspections i LEFT JOIN monasteries m ON m.id = i.monastery_id ORDER BY i.date DESC, i.id DESC").all()
         .map(({ mon_no, ...r }) => ({ ...r, mon: monLabel(mon_no, r.mon) })),
@@ -301,15 +303,6 @@ export function createVsite(db, h) {
     let m;
     if (method === "GET" && (m = path.match(/^\/api\/vs\/(home|edu|thread|inspect|comm)$/))) return send(res, 200, { admin, me: { id: user.id, name: user.name }, ...SECTIONS[m[1]](user, admin) });
 
-    // 참석 체크: 로그인한 사람 이름으로 참석 ↔ 취소
-    if (path === "/api/vs/attend" && method === "POST") {
-      const b = await readBig(req), date = dateOf(b.date, bad);
-      if (!isServiceDay(date)) throw bad("봉사하는 날(수·일)만 참석 체크할 수 있어요.");
-      const had = db.prepare("SELECT 1 FROM vs_attend WHERE date = ? AND user_id = ?").get(date, user.id);
-      if (had) db.prepare("DELETE FROM vs_attend WHERE date = ? AND user_id = ?").run(date, user.id);
-      else db.prepare("INSERT INTO vs_attend (date, user_id, name) VALUES (?, ?, ?)").run(date, user.id, user.name);
-      return send(res, 200, { on: !had, attend: attendAll()[date] || [] });
-    }
 
     // 게시판 글쓰기: 누구나 (의견 게시판 = 기존 board_posts, 실봉사자·수도회 소통 = vs_posts). 지우기는 관리자만
     if ((m = path.match(/^\/api\/vs\/posts\/(opinion|thread|mon)$/)) && method === "POST") {
@@ -336,7 +329,32 @@ export function createVsite(db, h) {
       return sendPhoto(res, ph);
     }
 
+    // 검수 봉사 신청 ↔ 취소 (봉사자 누구나, 필요 인원이 차면 더 못 함)
+    if ((m = path.match(/^\/api\/vs\/shifts\/(\d+)\/apply$/)) && method === "POST") {
+      if (!user.volunteer) throw forbid("봉사 신청은 봉사자가 해요.");
+      const sh = db.prepare("SELECT id, need FROM team_shifts WHERE id = ?").get(Number(m[1]));
+      if (!sh) throw missing("검수 봉사일");
+      const had = db.prepare("SELECT 1 FROM team_shift_users WHERE shift_id = ? AND user_id = ?").get(sh.id, user.id);
+      if (had) db.prepare("DELETE FROM team_shift_users WHERE shift_id = ? AND user_id = ?").run(sh.id, user.id);
+      else {
+        if (db.prepare("SELECT COUNT(*) AS n FROM team_shift_users WHERE shift_id = ?").get(sh.id).n >= sh.need) throw bad("필요 인원이 다 찼어요.");
+        db.prepare("INSERT INTO team_shift_users (shift_id, user_id) VALUES (?, ?)").run(sh.id, user.id);
+      }
+      return send(res, 200, { on: !had, shifts: shifts() });
+    }
+
     // ---- 여기부터 관리자만 ----
+    if ((m = path.match(/^\/api\/vs\/shifts(?:\/(\d+))?$/)) && method !== "GET") {
+      need();
+      const id = m[1] ? Number(m[1]) : null;
+      if (method === "DELETE" && id) { if (!db.prepare("DELETE FROM team_shifts WHERE id = ?").run(id).changes) throw missing("검수 봉사일"); return send(res, 204); }
+      const b = await readBig(req), tm = (v, l) => { const t = str(v, 5); if (t && !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) throw bad(`${l}을 확인해 주세요.`); return t; };
+      const v = [dateOf(b.date, bad), tm(b.startTime, "시작 시간"), int(b.need, "필요 인원", bad), str(b.note, 300), tm(b.endTime, "끝 시간")];
+      if (!v[2] || v[2] > 200) throw bad("필요 인원은 1~200명으로 적어 주세요.");
+      if (v[4] && (!v[1] || v[4] <= v[1])) throw bad("끝 시간은 시작 시간보다 늦어야 해요.");
+      if (method === "POST" && !id) return send(res, 201, { id: Number(db.prepare("INSERT INTO team_shifts (date, start_time, need, note, end_time, created_by) VALUES (?, ?, ?, ?, ?, ?)").run(...v, user.id).lastInsertRowid) });
+      if (method === "PUT" && id) { if (!db.prepare("UPDATE team_shifts SET date = ?, start_time = ?, need = ?, note = ?, end_time = ? WHERE id = ?").run(...v, id).changes) throw missing("검수 봉사일"); return send(res, 200, { ok: true }); }
+    }
     if ((m = path.match(/^\/api\/vs\/rules\/(thread|inspect)$/)) && method === "PUT") {
       need();
       const text = str((await readBig(req)).text, 3000);
@@ -386,7 +404,7 @@ export function createVsite(db, h) {
       need();
       const b = await readBig(req), title = str(b.title, 120), body = str(b.body, 5000);
       if (!title) throw bad("제목을 적어 주세요.");
-      const r = db.prepare("INSERT INTO notices (title, body, pinned, audience, created_by) VALUES (?, ?, ?, 'all', ?)").run(title, body, b.pinned ? 1 : 0, user.id);
+      const r = db.prepare("INSERT INTO notices (title, body, audience, created_by) VALUES (?, ?, 'all', ?)").run(title, body, user.id);
       return send(res, 201, { id: Number(r.lastInsertRowid) });
     }
     if ((m = path.match(/^\/api\/vs\/notices\/(\d+)$/)) && method === "DELETE") {

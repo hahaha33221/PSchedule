@@ -425,18 +425,20 @@ if (!ROLE || ROLE.startsWith("vs")) {
   await post("/vs/inspections", { date: day(-1), monasteryId: mid, recv: 1000, pass: 900, fail: 100, note: "매듭 느슨함" }, A);
   await post("/vs/ship", { date: day(-1), dir: "out", party: "외부 업체 아주 긴 이름", contents: "실·십자가 발송", qty: 50 }, A);
   await post("/vs/handovers", { date: day(-1), person: "봉사자 긴 이름 시험", kind: "return", item: "타래실", qty: 5 }, A);
-  await post("/vs/notices", { title: "새 화면 안내 공지 제목이 길면", body: "내용", pinned: true }, A);
+  await post("/vs/notices", { title: "새 화면 안내 공지 제목이 길면", body: "내용" }, A);
+  await post("/vs/shifts", { date: day(0), startTime: "19:00", need: 3, note: "검수 봉사 메모" }, A);
+  await post("/vs/shifts", { date: day(2), startTime: "19:30", endTime: "21:00", need: 2 }, A);
   await post("/vs/defects", { date: day(-1), note: "점이 있는 실", data: PNG }, A);
   const al = (await post("/vs/albums", { date: day(-5), note: LONG }, A)).id;
   for (let i = 0; i < 3; i++) await post(`/vs/albums/${al}/photos`, { data: PNG }, A);
   for (const k of ["opinion", "thread", "mon"]) await post(`/vs/posts/${k}`, { body: `${LONG} 글 내용\n둘째 줄` }, V);
   // 봉사자: 예전 API 는 막힘(연락처가 나가지 않게), 입력은 403, 참석·글쓰기는 됨. 직원 관리자도 목록에 없으면 입력 403
   const st = async (path, method = "GET", body, token) => (await fetch(`${B}/api${path}`, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined })).status;
-  const got = [await st("/ops/monasteries", "GET", null, V), await st("/board", "POST", { title: "x" }, V), await st("/vs/events", "POST", { date: day(0), kind: "edu", title: "x" }, V), await st("/vs/events", "POST", { date: day(0), kind: "edu", title: "x" }, admin), await st("/vs/attend", "POST", { date: "2026-12-13" }, V), await st("/vs/attend", "POST", { date: "2026-12-13" }, V), await st("/vs/edu", "GET", null, V), await st("/vs/edu", "GET", null, tok.staff), await st("/vs/edu", "GET", null, tok.dept), await st("/notices", "GET", null, tok.dept)].join(",");
+  const got = [await st("/ops/monasteries", "GET", null, V), await st("/board", "POST", { title: "x" }, V), await st("/vs/events", "POST", { date: day(0), kind: "edu", title: "x" }, V), await st("/vs/events", "POST", { date: day(0), kind: "edu", title: "x" }, admin), await st("/vs/inspect", "GET", null, V), await st("/vs/home", "GET", null, V), await st("/vs/edu", "GET", null, V), await st("/vs/edu", "GET", null, tok.staff), await st("/vs/edu", "GET", null, tok.dept), await st("/notices", "GET", null, tok.dept)].join(",");
   if (got !== "403,403,403,403,200,200,200,403,403,200") note("vs API 권한", 0, [got]);
   const edu = await call("/vs/edu", "GET", null, V);
   if (JSON.stringify(edu).match(/02-0000-0000|담당자 시험 이름/)) note("vs 연락처", 0, ["수도회 연락처가 응답에 있어요"]);
-  const VS = ["vs", "vs/edu/cal", "vs/edu/photos", "vs/edu/mon", "vs/thread/rule", "vs/thread/supply", "vs/thread/cut", "vs/thread/defect", "vs/thread/talk", "vs/inspect/rule", "vs/inspect/records", "vs/inspect/ship", "vs/inspect/hand", "vs/comm/notice", "vs/comm/opinion", "vs/comm/mon"];
+  const VS = ["vs", "vs/edu/cal", "vs/edu/photos", "vs/edu/mon", "vs/thread/rule", "vs/thread/supply", "vs/thread/cut", "vs/thread/defect", "vs/thread/talk", "vs/inspect/rule", "vs/inspect/cal", "vs/inspect/records", "vs/inspect/ship", "vs/inspect/hand", "vs/comm/notice", "vs/comm/opinion", "vs/comm/mon"];
   for (const [role, label] of [["leader", "vsadmin"], ["team", "vs"], ["admin", "vsstaff"]]) {
     if (ROLE && ROLE !== label) continue;
     await cdp("Page.navigate", { url: `${B}/manifest.webmanifest` }); await sleep(150);
@@ -450,6 +452,9 @@ if (!ROLE || ROLE.startsWith("vs")) {
         await ev(`location.hash = "#/${path}"; document.querySelector(".push-ask")?.remove(); 1`); await settle(); await sleep(150);
         if (path === "vs/edu/mon") await ev(`document.querySelector(".vs-mon__row")?.click(); 1`);
         if (path === "vs/edu/cal") await ev(`document.querySelector(".vs-cal__cell.has-ev")?.click(); 1`);
+        // 홈 = 캘린더(교육 일정 + 검수 봉사일) + 바로 아래 택배 현황
+        if (path === "vs") { const o = await ev(`(() => { const t = [...document.querySelectorAll(".vs-card")].map((e) => e.querySelector(".vs-head__title")?.textContent.trim()); return [t.slice(0, 2).join(","), !!document.querySelector(".vs-cal__ev--inspect"), !!document.querySelector(".vs-cal__detail .vs-shift")].join("/"); })()`);
+          if (o !== "캘린더,택배 현황/true/true") note(`${label} vs 홈 구성`, w, [o]); }
         await sleep(120);
         views++;
         const bad = await ev(FIND);
@@ -482,7 +487,7 @@ if (!ROLE || ROLE.startsWith("vs")) {
       }
     }
     // 봉사자: 예전 주소는 새 홈(#/vs)으로
-    if (!ONLY && role !== "admin") { const bad = []; for (const g of ["thome", "vhome", "tedu2", "n3-thread-crit", "alerts"]) { await ev(`location.hash = "#/${g}"; 1`); await sleep(500); const at = await ev("location.hash"); if (at !== "#/vs") bad.push(`#/${g} → ${at}`); } note(`${label} 예전 주소`, 360, bad); }
+    if (!ONLY && role !== "admin") { const bad = []; for (const g of ["thome", "tcal", "vhome", "tedu2", "n3-thread-crit", "alerts"]) { await ev(`location.hash = "#/${g}"; 1`); await sleep(500); const at = await ev("location.hash"); if (at !== "#/vs") bad.push(`#/${g} → ${at}`); } note(`${label} 예전 주소`, 360, bad); }
   }
   // 부서 봉사자: 새 화면을 켜도 예전 부서 화면 (#/vs 로 와도 새 화면이 아님)
   if (!ONLY && (!ROLE || ROLE === "vsdept")) {
@@ -493,17 +498,17 @@ if (!ROLE || ROLE.startsWith("vs")) {
     const r = await ev(`({ vs: !!document.querySelector(".vs"), side: !!document.querySelector(".side, .vol__main") })`);
     if (r.vs || !r.side) note("vs 부서 봉사자", 360, [`새 화면 ${r.vs} · 예전 화면 ${r.side}`]);
   }
-  // 참석 체크: 로그인 이름으로 참석 → 명단·인원 → 다시 누르면 취소 (휴대폰)
-  if (!ONLY && !ROLE) {
+  // 검수 봉사 신청: 홈 캘린더(오늘이 골라져 있음)에서 봉사 신청 → 로그인 이름·인원 → 신청 취소 (휴대폰)
+  if (!ONLY && (!ROLE || ROLE === "vs")) {
     await cdp("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true });
     await cdp("Page.navigate", { url: `${B}/manifest.webmanifest` }); await sleep(150);
     await ev(`localStorage.clear(); localStorage.setItem("ps.token", ${JSON.stringify(tok.team)}); 1`);
     await cdp("Page.navigate", { url: `${B}/#/vs` }); await sleep(900); await settle();
-    const r1 = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); const day = [...document.querySelectorAll(".vs-daybtn:not(.is-past)")][0]; if (!day) return "봉사일 없음"; day.click(); await s(100);
-      const before = document.querySelector(".vs-day__count").textContent; document.querySelector(".vs-attend-btn").click(); await s(700);
-      const mid = document.querySelector(".vs-day__count").textContent, named = [...document.querySelectorAll(".vs-name")].some((e) => e.textContent === "팀봉사자시험"); document.querySelector(".vs-attend-btn").click(); await s(700);
-      return [before, mid, named, document.querySelector(".vs-day__count").textContent].join("/"); })()`);
-    if (r1 !== "참석 0명/참석 1명/true/참석 0명") note("vs 참석 체크", 360, [r1]);
+    const r1 = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); const cnt = () => document.querySelector(".vs-shift__count")?.textContent || "봉사일 없음"; const go = () => [...document.querySelectorAll(".vs-shift button")].find((b) => /신청/.test(b.textContent));
+      const before = cnt(); go()?.click(); await s(700);
+      const mid = cnt(), named = [...document.querySelectorAll(".vs-shift .vs-name")].some((e) => e.textContent === "팀봉사자시험"), cell = document.querySelector(".vs-cal__cell.is-on .vs-cal__ev--inspect")?.textContent; go()?.click(); await s(700);
+      return [before, mid, named, cell, cnt()].join("/"); })()`);
+    if (r1 !== "필요 3명 · 신청 0명/필요 3명 · 신청 1명/true/19:00 검수 1/3/필요 3명 · 신청 0명") note("vs 검수 봉사 신청", 360, [r1]);
   }
 }
 
