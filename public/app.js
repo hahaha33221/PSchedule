@@ -5604,8 +5604,10 @@
     const teamSteps = STEP_CATS.team.flatMap((c) => c.steps.map((x) => x[0])), deptSteps = [...STEP_CATS.dept.flatMap((c) => c.steps.map((x) => x[0])), ...(nav3 ? N3_TABS : [])];
     // 합친 단계의 예전 주소 → 새 화면 (교육 결과 → 교육 일정·결과, 회수 받기 → 회수)
     if (team && steps && { tedu3: 1, tmake3: 1 }[name]) return location.replace({ tedu3: "#/tedu2", tmake3: "#/tmake2" }[name]);
+    // 팀 봉사자에게 숨긴 화면(묵주 운영 프로세스 v0.1 '피스케줄 기능_필요여부' X, 리더 포함)의 예전 주소 → 가장 가까운 남은 화면
+    if (team && TEAM_HIDDEN[name]) return location.replace(`#/${TEAM_HIDDEN[name]}`);
     if (["tdocs", "vdeadlines"].includes(name)) return location.replace(team ? "#/thome" : "#/vhome"); // 없앤 화면(자료실·역할, 데드라인 일정)의 예전 주소
-    const tab = team ? ([...TEAM_TABS, "vnotices", "vboard", ...(steps ? [...teamSteps, "tins5", "tedu4", "vcontacts", "vschedule", "tmoncomm", "tcutmgr", "tthreadcrit"] : []), "alerts"].includes(name) ? name : "thome") : ["vschedule", "vtraining", "vstock", "vprojects", "vp", "vnotices", "vboard", ...(steps ? [...deptSteps, "vissues", "vcontacts"] : []), "alerts"].includes(name) ? name : "vhome";
+    const tab = team ? ([...TEAM_TABS, "vnotices", "vboard", ...(steps ? [...teamSteps, "tins5", "tedu4", "vcontacts", "vschedule"] : []), "alerts"].includes(name) ? name : "thome") : ["vschedule", "vtraining", "vstock", "vprojects", "vp", "vnotices", "vboard", ...(steps ? [...deptSteps, "vissues", "vcontacts"] : []), "alerts"].includes(name) ? name : "vhome";
     const vpView = tab === "vp" ? location.hash.split("/")[3] || "" : null; // 요약 / wbs / in / req / out
     document.title = `봉사자 · ${TITLE}`;
     // 왼쪽 메뉴: 직원 화면과 같은 틀 (묵주 아래에 입출고를 접고 펴기)
@@ -5659,7 +5661,7 @@
         ]));
         const catGroups = nav3 && !team ? n3Nav() : stepCats(team ? "team" : "dept").map((cat) => group(cat.icon, cat.name, cat.steps.map(([k, l], i) => stepLink(k, l, i + 1))));
         const comm = group("chat", "소통", team
-            ? [sub("tmoncomm", "수도회 소통", "phone", state.opsCounts?.tmoncomm), state.user.volLeader ? sub("tcutmgr", "실봉사자 소통", "user", state.opsCounts?.["n3-work"]) : null, sub("tthreadcrit", "불량실 사진 모음", "check"), sub("vschedule", "일정", "cal"), nav3 ? null : sub("tissues", "이슈", "note"), sub("vboard", "게시판", "chat"), sub("vnotices", "공지", "bell", state.unreadNotices)]
+            ? [sub("vschedule", "일정", "cal"), nav3 ? null : sub("tissues", "이슈", "note"), sub("vboard", "게시판", "chat"), sub("vnotices", "공지", "bell", state.unreadNotices)]
             : [sub("vcontacts", "연락·문의 기록", "phone"), sub("vtraining", "기본 교육", "check"), nav3 ? null : sub("vissues", "이슈", "note"), sub("vboard", "게시판", "chat"), sub("vnotices", "공지", "bell", state.unreadNotices)]);
         // 팀: 교육 관리 → 소통 → 수도원 완제품 관리 (완제품은 봉사·소통을 마친 마지막 단계라 맨 아래, 봉사자 요청). 부서: 묶음들 → 소통
         const cats = team ? [...catGroups.slice(0, 1), comm, ...catGroups.slice(1)] : [...catGroups, comm];
@@ -5765,9 +5767,6 @@
         if (nav3 && !team && n3Where(tab)) { const w = n3Where(tab), kids = n3Frame(tab, await n3Screen(tab, id)); if (seq === volSeq) document.title = `${w.label} · ${TITLE}`; return show(kids); }
         if (st) { document.title = `${st.cat.steps[st.i][1]} · ${TITLE}`; return show(stepFrame(tab, await stepScreen(tab), team)); }
         if (team && tab === "tins5") { document.title = `하루 봉사 기록 · ${TITLE}`; return show([h("h1", { class: "vol__hello", text: "하루 봉사 기록" }), ...[].concat(await stepScreen(tab))]); } // 메뉴에서 뺀 화면: 예전 주소·관리자 알림으로만 열림
-        if (team && tab === "tmoncomm") return show([h("h1", { class: "vol__hello", text: "수도회 소통" }), ...(await opsMonComm())]);
-        if (team && tab === "tthreadcrit") { document.title = `불량실 사진 모음 · ${TITLE}`; return show([h("h1", { class: "vol__hello", text: "불량실 사진 모음" }), ...[].concat(await threadCriteria())]); } // 부서 '재료 › 입고'와 같은 화면 (리더는 적기·사진, 다른 팀 봉사자는 보기)
-        if (team && tab === "tcutmgr") { document.title = `실봉사자 소통 · ${TITLE}`; return show([h("h1", { class: "vol__hello", text: "실봉사자 소통" }), ...[].concat(await n3Work("manage"))]); }
         if (tab === (team ? "thome" : "vhome")) return show(await opsHome(team));
         if (tab === "vissues") return show(await teamIssues());
         if (tab === "vcontacts" || tab === "tedu4") return show([h("h1", { class: "vol__hello", text: "연락·문의 기록" }), ...(await opsContacts(team))]);
@@ -6478,7 +6477,7 @@
     if (visits.length) draw();
     return box;
   }
-  // 수녀원 전달 현황 아래 '방문 사진': 사진이 있는 수도원마다 펼치면 날짜별 사진 (여기서는 보기만, 올리기·지우기는 '수도회 확인')
+  // 수녀원 전달 현황 아래 '방문 사진': 사진이 있는 수도원마다 펼치면 날짜별 사진 (여기서는 보기만, 올리기·지우기는 관리자 '수도회·물류 › 수도회')
   function visitPhotosCard() {
     const box = h("section", { class: "card vol__card visit-photos-card" }, [h("div", { class: "card__head" }, [h("h2", { class: "card__title", text: "다녀온 수도회 사진" }), h("span", { class: "muted small", text: "수도회별 · 날짜별" })]), h("p", { class: "muted small", text: "불러오는 중…" })]);
     api("/ops/visit-photos").then((r) => {
@@ -6493,7 +6492,7 @@
         } }, [h("summary", { text: `${monL(m.name, m.id)} · ${m.days}회 방문 · ${m.n}장 (최근 ${shortDate(m.last)})` }), body]);
       }));
       fill(box, box.firstChild, r.monasteries.length ? list : h("p", { class: "muted small", text: "아직 올린 다녀온 수도회 사진이 없어요. 팀 봉사자가 교육·회수 때 올리면 여기에 수도회별로 보여요." }),
-        h("p", { class: "muted small", text: "사진을 누르면 크게 보여요. 사진은 팀 봉사자와 관리자가 '수도회 확인'에서 올려요." }));
+        h("p", { class: "muted small", text: "사진을 누르면 크게 보여요. 사진은 조직위(관리자)가 '수도회·물류 › 수도회'에서 올려요." }));
     }, () => fill(box, box.firstChild, h("p", { class: "muted small", text: "다녀온 수도회 사진을 불러오지 못했어요." })));
     return box;
   }
@@ -7783,11 +7782,15 @@
   }
   /* ---------- 봉사자 단계형 메뉴 (DB 설계 v2 1차): 카테고리 안에서 번호 매긴 단계, 한 화면에 한 가지 일 ----------
      관리자는 '봉사자 관리'에서 미리보기로 먼저 보고, 봉사자에게는 '메뉴 공개'의 '단계형 메뉴'를 켜야 보임 */
+  // 팀 봉사자(리더 포함)에게 숨긴 화면 → 예전 주소로 오면 보낼 화면. '2026-12-12_묵주 운영 프로세스_v0.1' 시트 '피스케줄 기능_필요여부'의 X.
+  // 부서 봉사자·관리자 화면(부서 '불량실 사진 모음', 관리자 수도회·실봉사자 기능)은 그대로
+  const TEAM_HIDDEN = { tedu1: "tedu2", tmake1: "tmake2", tins4: "tins3", tmoncomm: "thome", tcutmgr: "thome", tthreadcrit: "thome" };
   const STEP_CATS = {
     team: [
-      { key: "edu", name: "교육", icon: "people", steps: [["tedu1", "수도회 확인"], ["tedu2", "교육 일정·결과"]] },
-      { key: "make", name: "제작·회수", icon: "db", steps: [["tmake1", "제작 진행"], ["tmake2", "회수"]] },
-      { key: "ins", name: "검수", icon: "check", steps: [["tins1", "검수 기준 보기"], ["tins2", "내 조·봉사일 확인"], ["tins3", "검수 입력"], ["tins4", "불량 처리"]] } // 7단계 '하루 봉사 기록'(tins5)은 메뉴에서만 뺌: 예전 주소 #/tins5 와 서버 기능·표(team_daily)는 그대로
+      // 수도회 확인(tedu1)·제작 진행(tmake1)·불량 처리(tins4)는 팀 봉사자에게 숨김 (위 TEAM_HIDDEN, 2026-12-12). 화면 코드와 API·표는 그대로
+      { key: "edu", name: "교육", icon: "people", steps: [["tedu2", "교육 일정·결과"]] },
+      { key: "make", name: "제작·회수", icon: "db", steps: [["tmake2", "회수"]] },
+      { key: "ins", name: "검수", icon: "check", steps: [["tins1", "검수 기준 보기"], ["tins2", "내 조·봉사일 확인"], ["tins3", "검수 입력"]] } // 7단계 '하루 봉사 기록'(tins5)은 메뉴에서만 뺌: 예전 주소 #/tins5 와 서버 기능·표(team_daily)는 그대로
     ],
     dept: [
       { key: "recv", name: "받기", icon: "db", steps: [["dr1", "택배 수신"], ["dr2", "입고"]] },
@@ -8461,7 +8464,7 @@
     if (hash.startsWith("#/projects/")) state.openRef = null; // 프로젝트 화면까지만
     const ref = state.openRef;
     // 관리자 화면이 따로 없는 팀 기록은 '팀 봉사자 화면 미리보기'로 엶
-    const pre = isAdmin() && !state.volPreview && { recovery: "tmake2", shifts: "tins2", daily: "tins5", made: "tmake1", need: "thome" }[c.topic];
+    const pre = isAdmin() && !state.volPreview && { recovery: "tmake2", shifts: "tins2", daily: "tins5", need: "thome" }[c.topic];
     if (pre) { startVolPreview("team", `#/${pre}`); toast("팀 봉사자 화면 미리보기로 열었어요."); if (ref) setTimeout(() => { if (state.openRef === ref) seekRef(); }, 50); return; }
     if (isAdmin() && !state.volPreview && /^n3-/.test(c.link)) { startVolPreview("dept", `#/${c.link}`); toast("부서 봉사자 화면 미리보기로 열었어요."); if (ref) setTimeout(() => { if (state.openRef === ref) seekRef(); }, 50); return; }
     go(hash);

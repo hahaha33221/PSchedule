@@ -144,6 +144,7 @@ export function makeChanges(db) {
 
 // 주제 → 이름, 역할마다 그 변경을 볼 메뉴(열면 숫자가 사라짐). 없으면 그 역할에는 안 보임
 //   dept0·team0: 단계형 메뉴를 끈 예전 화면 / staff·admin: 왼쪽 메뉴, link 는 눌렀을 때 여는 화면 / perm: 권한표에서 볼 수 있어야 함
+// 수도회·제작 진행·불량 처리는 팀 봉사자 메뉴에서 숨겨(2026-12-12) team 칸을 뺌: 팀 봉사자 알림에 안 보임
 export const TOPICS = {
   ship_in: { label: "택배 수신", dept: "dr1", team: "tmake2", staff: "ops", admin: "ops", link: "ops/ship-in", perm: "shipments" },
   ship_out: { label: "택배 발송", dept: "ds3", staff: "ops", admin: "ops", link: "ops/ship-out", perm: "shipments" },
@@ -151,9 +152,9 @@ export const TOPICS = {
   stock_out: { label: "출고", dept: "ds2", dept0: "out", staff: "stock", admin: "stock", link: "stock" },
   req: { label: "추가 전달 물량", dept: "ds1", dept0: "req", team: "tedu2", team0: "torgs", staff: "projects", admin: "volunteers", link: "volunteers/edu", staffLink: "projects" },
   fin: { label: "완제품", dept: "df1", dept0: "recovery", staff: "projects", admin: "volunteers", link: "volunteers/records", staffLink: "projects" },
-  mon: { label: "수도회", team: "tedu1", staff: "ops", admin: "ops", link: "ops/mon", perm: "monasteries" },
+  mon: { label: "수도회", staff: "ops", admin: "ops", link: "ops/mon", perm: "monasteries" },
   edu: { label: "교육", team: "tedu2", team0: "torgs", admin: "volunteers", link: "volunteers/edu" },
-  made: { label: "제작 진행", team: "tmake1", team0: "torgs", admin: "volunteers", link: "volunteers/edu" },
+  made: { label: "제작 진행", team0: "torgs", admin: "volunteers", link: "volunteers/edu" },
   recovery: { label: "회수", team: "tmake2", team0: "trecov", admin: "volunteers", link: "volunteers/team" },
   criteria: { label: "검수 기준", team: "tins1", staff: "ops", admin: "ops", link: "ops/criteria", perm: "criteria" },
   groups: { label: "검수 조·배정", team: "tins2", staff: "ops", admin: "ops", link: "ops/groups", perm: "groups" },
@@ -163,7 +164,7 @@ export const TOPICS = {
   recheck: { label: "재검수", admin: "volunteers", link: "volunteers/inspect" }, // 새 메뉴(nav3)에서만: 부서 메뉴는 changeView 에서 정함
   pack: { label: "패키징", admin: "volunteers", link: "volunteers/records" },
   fout: { label: "완제품 출고", admin: "volunteers", link: "volunteers/records" },
-  defect: { label: "불량 처리", team: "tins4", team0: "tinsp", admin: "volunteers", link: "volunteers/inspect" },
+  defect: { label: "불량 처리", team0: "tinsp", admin: "volunteers", link: "volunteers/inspect" },
   daily: { label: "하루 봉사 기록", admin: "volunteers", link: "volunteers/team" }, // 팀 메뉴에서 뺐으니 봉사자 알림 숫자에도 안 셈 (관리자만)
   issue: { label: "이슈", team: "tissues", team0: "tissues", dept: "vissues", admin: "volunteers", link: "volunteers/team" },
   board: { label: "게시판", team: "vboard", team0: "vboard", dept: "vboard", dept0: "vboard", admin: "board", link: "board" },

@@ -2662,6 +2662,8 @@ function opsCounts(user) {
     c.tmoncomm = one("SELECT count(*) AS n FROM contact_logs c JOIN monastery_assignees a ON a.monastery_id = c.monastery_id AND a.user_id = ? WHERE c.target_type = 'monastery' AND c.done = 0 AND c.follow_up <> ''", user.id);
     if (c["n3-work"] == null && cutManager(user)) c["n3-work"] = one("SELECT count(*) AS n FROM cut_deliveries WHERE status = 'sent'");
   }
+  // 팀 봉사자(리더 포함)에게 숨긴 화면의 건수는 보내지 않음 (관리자는 그대로)
+  if (r.role === "team") { for (const k of ["tedu1", "tmake1", "tins4", "tmoncomm"]) delete c[k]; if (!r.dept) delete c["n3-work"]; }
   c.followups = one("SELECT count(*) AS n FROM contact_logs WHERE done = 0 AND follow_up <> '' AND due_date IS NOT NULL AND due_date <= ? AND created_by = ?", t, user.id);
   return c;
 }
@@ -2879,6 +2881,8 @@ async function opsRoute(req, res, user, path, method) {
       team: commBoss ? allUsers().filter((u) => u.volunteer && (u.vol_kind === "team" || u.vol_kind === "both")).map((u) => ({ id: u.id, name: u.name })).sort((a, b) => a.name.localeCompare(b.name, "ko")) : []
     };
   };
+  // 수도회 소통·담당 정하기는 팀 봉사자 메뉴에서 숨겨(2026-12-12) 팀 봉사자(리더 포함)는 막음, 관리자는 그대로
+  if ((path === "/api/ops/mon-comm" || /^\/api\/ops\/monasteries\/\d+\/assignees$/.test(path)) && r.role === "team") return deny("이 화면은 지금 팀 봉사자에게 열려 있지 않아요.");
   if (path === "/api/ops/mon-comm" && method === "GET") return !r.team || !r.can("contacts", "v") ? deny("팀 봉사자와 관리자가 보는 화면이에요.") : ok(200, commOut());
   const mam = path.match(/^\/api\/ops\/monasteries\/(\d+)\/assignees$/);
   if (mam && method === "PUT") {
@@ -4425,8 +4429,7 @@ async function api(req, res, path) {
       // 일정(보기·내 일정 적기)은 팀 봉사자도 (단계형 메뉴 '소통 › 일정')
       if (/^\/api\/volunteer\/(home|schedules(\/\d+)?)$/.test(path) && await volunteerRoute(req, res, user, path, method, url)) return;
       if (path.startsWith("/api/team/")) { if (await teamRoute(req, res, user, path, method)) return; return send(res, 404, { error: "찾을 수 없어요." }); }
-      // 팀 리더 봉사자: '소통 › 실 봉사자 관리'(받기·우선 전달 요청)
-      if (user.vol_leader && /^\/api\/volunteer\/work(\/|$)/.test(path) && await volunteerRoute(req, res, user, path, method, url)) return;
+      // (팀 리더의 '실봉사자 소통' 길은 메뉴를 숨기면서(2026-12-12) 닫음: 팀 계정은 /api/volunteer/work 도 403)
       if (path.startsWith("/api/volunteer/")) return send(res, 403, { error: "팀 봉사자 계정으로는 볼 수 없어요." });
     } else if (path.startsWith("/api/team/issue")) { if (await teamRoute(req, res, user, path, method)) return; return send(res, 404, { error: "찾을 수 없어요." }); } // 이슈는 부서 봉사자도 (단계형 메뉴 '소통')
     else if (/^\/api\/team\/recovery(\/\d+)?$/.test(path) && volMenu().includes("nav3")) { // 새 메뉴 '완제품 › 묵주 › 입고': 팀 '회수'와 같은 기록

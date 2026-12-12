@@ -999,7 +999,7 @@ jobs:
           # 교육 상태는 하나: 교육 기록(관리자)과 팀 봉사자 화면이 서로 맞고, 결과 칸은 그대로, 연기는 덮어쓰지 않음
           ST() { curl -fs -H "$TH" $B/team/orgs | JQ 'const o=d.orgs.find(x=>x.id=='$RE');console.log(o.status+"/"+o.attend+"/"+o.madeQty+"/"+o.resultNote)'; }
           PG() { curl -fs -H "$H" $B/admin/vol-edu | JQ 'const r=d.rows.find(x=>x.id=='$RE');console.log(r.progress+"/"+r.delay)'; }
-          CN() { curl -fs -H "$TH" $B/ops/counts | JQ 'console.log(d.counts.'$1')'; }
+          CN() { curl -fs -H "$H" $B/ops/counts | JQ 'console.log(d.counts.'$1')'; }   # 제작 진행(tmake1) 건수: 팀 봉사자 메뉴에서 숨겨(2026-12-12) 관리자 기준
           ED() { curl -fs -H "$H" $B/ops/monasteries | JQ 'console.log(d.monasteries.find(m=>m.name==="시험수도회").eduDone)'; }
           curl -fs -H "$TH" -XPATCH -d '{"attend":7,"resultNote":"메모"}' $B/team/orgs/$RE >/dev/null
           test "$(ST)" = "plan/7/null/메모"; test "$(PG)" = "planned/false"; test "$(ED)" = 0; M0=$(CN tmake1)
@@ -1270,17 +1270,20 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' $B/changes)" = 401
           printf '{"menu":["home","notices","in","out","steps2"]}' > /tmp/ps/j.json; curl -fs -H "$H" $B/admin/vol-menu > /tmp/ps/menu.json; curl -fs -H "$H" -XPUT -d @/tmp/ps/j.json $B/admin/vol-menu >/dev/null
           CM=$(curl -fs -H "$H" -XPOST -d '{"name":"알림확인수도회"}' $B/ops/monasteries | JQ 'console.log(d.monasteries.find(m=>m.name=="알림확인수도회").id)')
-          SEEN "$TH" tedu1; SEEN "$H" ops; test "$(CHG "$TH" tedu1)" = 0
+          # 수도회 변경: 팀 봉사자 메뉴에서 '수도회 확인'을 숨겨(2026-12-12) 팀 봉사자에게는 안 보임, 직원('직원도 쓰기' 켬)·관리자 메뉴(ops)에는 그대로
+          curl -fs -H "$H" -XPUT -d '{"staffOn":true}' $B/ops/perms >/dev/null; SEEN "$SH1" ops; SEEN "$H" ops
           printf '{"phone":"02-555-0142","address":"알림시험로 7"}' > /tmp/ps/j.json; curl -fs -H "$H" -XPATCH -d @/tmp/ps/j.json $B/ops/monasteries/$CM >/dev/null
           curl -fs -H "$H" -XPATCH -d '{"status":"making"}' $B/ops/monasteries/$CM >/dev/null
-          test "$(CHG "$TH" tedu1)" = 2; test "$(CHG "$H" ops)" = 0   # 내가 고친 것은 안 셈
+          test "$(CHG "$TH" tedu1)" = 0; test "$(HAS "$TH" 'c.refId=='$CM)" = 0   # 팀 봉사자에게 숨김
+          test "$(CHG "$H" ops)" = 0                                 # 내가 고친 것은 안 셈
           test "$(CHG "$VH" tedu1)" = 0                             # 부서 봉사자에게는 수도회 메뉴가 없음
-          test "$(HAS "$TH" 'c.refId=='$CM'&&c.detail.includes("연락처 고침")&&c.menu=="tedu1"&&c.unread')" = 1
-          test "$(HAS "$TH" 'c.refId=='$CM'&&c.detail.includes("등록 → 제작 중")')" = 1
+          test "$(CHG "$SH1" ops)" -ge 2
+          test "$(HAS "$SH1" 'c.refId=='$CM'&&c.detail.includes("연락처 고침")&&c.menu=="ops"&&c.unread')" = 1
+          test "$(HAS "$SH1" 'c.refId=='$CM'&&c.detail.includes("등록 → 제작 중")')" = 1
           test "$(SQL "SELECT count(*) FROM changes WHERE title || detail LIKE '%0142%' OR title || detail LIKE '%알림시험로%'" 1)" = 0   # 값은 저장하지 않음
-          SEEN "$T2" tedu1; test "$(CHG "$T2" tedu1)" = 0; test "$(CHG "$TH" tedu1)" = 2   # 다른 사람 숫자는 그대로
-          SEEN "$TH" tedu1; test "$(CHG "$TH" tedu1)" = 0; test "$(HAS "$TH" 'c.refId=='$CM)" = 1   # 본 뒤에도 내역은 남음
-          curl -fs -H "$H" -XDELETE $B/ops/monasteries/$CM >/dev/null; test "$(HAS "$TH" 'c.refId=='$CM'&&c.action=="delete"&&c.title=="알림확인수도회"')" = 1
+          SEEN "$SH1" ops; test "$(CHG "$SH1" ops)" = 0; test "$(HAS "$SH1" 'c.refId=='$CM)" = 1   # 본 뒤에도 내역은 남음
+          curl -fs -H "$H" -XDELETE $B/ops/monasteries/$CM >/dev/null; test "$(HAS "$SH1" 'c.refId=='$CM'&&c.action=="delete"&&c.title=="알림확인수도회"')" = 1
+          curl -fs -H "$H" -XPUT -d '{"staffOn":false}' $B/ops/perms >/dev/null
           # 직원: '직원도 쓰기'가 꺼져 있으면 수도회·물류 변경은 안 보임, 켜면 보임
           curl -fs -H "$H" -XPUT -d '{"staffOn":false}' $B/ops/perms >/dev/null; test "$(HAS "$SH1" 'c.topic=="mon"||c.topic=="ship_in"||c.topic=="contacts"')" = 0
           test "$(HAS "$SH1" 'c.topic=="edu"||c.topic=="board"||c.topic=="issue"||c.topic=="inspect"')" = 0

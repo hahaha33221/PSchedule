@@ -138,13 +138,13 @@ const setMenu = (steps) => call("/admin/vol-menu", "PUT", { menu: ["home", "sche
 const sfx = (steps) => (steps === "nav3" ? "3" : steps ? "" : "0"), tag = (steps) => (steps === "nav3" ? "(새 메뉴)" : steps ? "" : "(예전)");
 
 /* ---- 볼 화면: 주소와 눌러 열 것(글자) ---- */
-const TEAM = ["thome", "alerts", "tcal", "tedu1", "tedu2", "tmake1", "tmake2", "tins1", "tins2", "tins3", "tins4", "tins5", "vschedule", "tissues", "vboard", `vboard/${bp}`, "vnotices", "vcontacts", "tmoncomm", "tcutmgr", "tthreadcrit"];
+const TEAM = ["thome", "alerts", "tcal", "tedu2", "tmake2", "tins1", "tins2", "tins3", "tins5", "vschedule", "tissues", "vboard", `vboard/${bp}`, "vnotices", "vcontacts"]; // 수도회 확인·제작 진행·불량 처리·수도회 소통·실봉사자 소통·불량실 사진 모음은 팀에게 숨김(2026-12-12)
 const DEPT3 = ["vhome", "n3-thread-in", "n3-cut-in", "n3-cross-in", "ds1", "n3-thread-out", "n3-cut-out", "n3-cross-out", "df1", "df1/mon", "n3-r-ins", "n3-r-ins/bad", "n3-r-ins/re", "n3-r-pack", "n3-r-pack/mon", "n3-r-pack/ins", "n3-r-out", "n3-r-out/mon", "df2", "n3-c-ins", "n3-c-ins/bad", "n3-c-ins/re", "n3-c-pack", "n3-c-pack/ins", "n3-c-out", "dr1", "ds3", "dr2", "ds2", "n3-thread-crit", "n3-work", "n3-work/ask", "n3-work/score", "vcontacts", "vissues"]; // vissues: 새 메뉴에는 없지만 주소로는 열림
 const DEPT = ["vhome", "alerts", "dr1", "dr2", "ds1", "ds2", "ds3", "df1", "df2", "vcontacts", "vtraining", "vissues", "vboard", "vnotices"];
 const OPS = ["dash", "mon", "ship-in", "ship-out", "stock", "cut", "buy", "contacts", "groups", "criteria", "duties"].map((k) => `ops/${k}`);
 const STAFF = ["today", `today/${day(1)}`, `today/${day(2)}`, `today/${day(6)}`, "dashboard", "tasks", "meetings", "memos", "projects", `projects/${pj}`, "stock", `stock/${led.ledger.id}`, "alerts", "notices", "orgchart", "contacts"];
 const RUNS = [
-  ["leader", true, TEAM], ["team", true, ["tedu1", "tedu2", "tmake2", "tins1", "tthreadcrit"]], ["dept", true, DEPT], ["dept", "nav3", DEPT3], ["leader", "nav3", ["thome", "tedu1", "tmake1", "tins3", "tins5", "tissues"]],
+  ["leader", true, TEAM], ["team", true, ["tedu2", "tmake2", "tins1"]], ["dept", true, DEPT], ["dept", "nav3", DEPT3], ["leader", "nav3", ["thome", "tedu2", "tmake2", "tins3", "tins5", "tissues"]],
   ["admin", true, ["alerts", "members", "org", "backup", "board", "volunteers", ...["edu", "roster", "issue", "training", "stock", "records", "inspect", "team", "wbs", "menu"].map((k) => `volunteers/${k}`), ...OPS, "ops/perms", ...STAFF.slice(0, 9)]],
   ["staff", true, [...STAFF, ...OPS.slice(0, 5)]],
   // 예전 메뉴는 없어졌지만 예전 주소는 계속 열림 (저장된 메뉴 공개 값에 nav3·steps2 가 없어도 새 메뉴)
@@ -248,24 +248,24 @@ const note = (key, w, list) => { for (const p of new Set(list)) { const k = `${k
   const wa = [await sa(`/volunteer/stock/${cutL}/moves`, "POST", { type: "out", date: day(0), confirmed: true, qty: { [co[0].id]: 1 }, dest: "worker", destUserId: ids.dept }, admin),
     await sa(`/volunteer/stock/${led.ledger.id}/moves`, "POST", { type: "out", date: day(0), confirmed: true, qty: { [opts[2].id]: 1 }, dest: "worker", destUserId: ids.team }, admin),
     await sa("/volunteer/work/manage", "GET", null, tok.dept), await sa("/volunteer/work/requests", "POST", { userId: ids.dept, note: "먼저 부탁해요" }, tok.team),
-    await sa("/volunteer/work/requests", "POST", { userId: ids.dept, optionId: co[2].id, qty: 200, dueDate: day(5), note: "수도원 발송이 급해요" }, tok.leader)];
+    await sa("/volunteer/work/requests", "POST", { userId: ids.dept, optionId: co[2].id, qty: 200, dueDate: day(5), note: "수도원 발송이 급해요" }, admin), await sa("/volunteer/work/manage", "GET", null, tok.leader)]; // 팀 리더의 실봉사자 소통은 숨김(2026-12-12): 403
   const wReq = (await call("/ops/counts", "GET", null, tok.dept)).counts["n3-work"], w0 = await call("/volunteer/work", "GET", null, tok.dept), rqId = w0.requests[0]?.id;
   wa.push(await sa(`/volunteer/work/requests/${rqId}/answer`, "POST", { answer: "yes" }, tok.leader), await sa(`/volunteer/work/requests/${rqId}/answer`, "POST", { answer: "yes" }, tok.dept));
-  const wAns = (await call("/ops/counts", "GET", null, tok.dept)).counts["n3-work"], wMgr = (await call("/volunteer/work/manage", "GET", null, tok.leader)).workers.find((w) => w.id === ids.dept);
+  const wAns = (await call("/ops/counts", "GET", null, tok.dept)).counts["n3-work"], wMgr = (await call("/volunteer/work/manage")).workers.find((w) => w.id === ids.dept);
   const work = { recvDate: day(-2), threads: { [opts[2].id]: 6, [opts[0].id]: 2 }, deliveries: [{ date: day(-1), qty: { [co[2].id]: 500, [co[0].id]: 300 } }] };
   wa.push(await sa("/volunteer/work/works", "POST", { ...work, deliveries: [{ date: day(-3), qty: { [co[2].id]: 5 } }] }, tok.dept), await sa("/volunteer/work/works", "POST", work, tok.leader), await sa("/volunteer/work/works", "POST", work, tok.dept));
   const w1 = await call("/volunteer/work", "GET", null, tok.dept), wk = w1.works[0], did = wk?.deliveries[0]?.id;
-  const wLead = (await call("/ops/counts", "GET", null, tok.leader)).counts["n3-work"];
-  wa.push(await sa(`/volunteer/work/deliveries/${did}/receive`, "POST", { qty: { [co[2].id]: 480 } }, tok.team), await sa(`/volunteer/work/deliveries/${did}/receive`, "POST", { qty: { [co[2].id]: 480 }, note: "세어 보니 480" }, tok.leader),
+  const wLead = (await call("/ops/counts")).counts["n3-work"], wLeadT = (await call("/ops/counts", "GET", null, tok.leader)).counts["n3-work"];
+  wa.push(await sa(`/volunteer/work/deliveries/${did}/receive`, "POST", { qty: { [co[2].id]: 480 } }, tok.team), await sa(`/volunteer/work/deliveries/${did}/receive`, "POST", { qty: { [co[2].id]: 480 }, note: "세어 보니 480" }, admin),
     await sa(`/volunteer/work/works/${wk?.id}`, "DELETE", null, tok.dept),
     await sa(`/volunteer/work/works/${wk?.id}`, "PUT", { ...work, deliveries: [{ id: did, date: day(-1), qty: { [co[2].id]: 1 } }, { date: day(0), qty: { [co[1].id]: 50 } }] }, tok.dept));
   const hin = db.prepare("SELECT coalesce(sum(q.qty), 0) AS q FROM stock_moves m JOIN stock_qty q ON q.move_id = m.id WHERE m.ref_type = 'cutdeliv' AND m.ref_id = ? AND m.ledger_id = ?").get(did, cutL).q;
   const w2 = await call("/volunteer/work", "GET", null, tok.dept), wk2 = w2.works[0];
-  wa.push(await sa(`/volunteer/work/deliveries/${did}/unreceive`, "POST", {}, tok.leader));
+  wa.push(await sa(`/volunteer/work/deliveries/${did}/unreceive`, "POST", {}, admin));
   const hin2 = db.prepare("SELECT count(*) AS n FROM stock_moves WHERE ref_type = 'cutdeliv' AND ref_id = ?").get(did).n;
-  wa.push(await sa(`/volunteer/work/deliveries/${did}/receive`, "POST", {}, tok.leader));
-  if (wa.join() !== "400,400,403,403,201,403,200,400,403,201,403,200,400,200,200,200" || !wReq || wAns || wMgr?.request?.answer !== "yes" || wk?.status !== "done" || wk?.cutTotal !== 800 || w1.me.ledgerThread !== 9 || w1.me.recvThread !== 8 || w1.ledgerGot.length !== 1
-    || w1.requests.length || !wLead || hin !== 780 || wk2?.deliveries.length !== 2 || wk2.deliveries[0].status !== "received" || wk2.deliveries[0].total !== 800 || w2.me.receivedCut !== 780 || w2.total.cut !== 780 || w2.total.people !== 1 || !w2.canWork || w2.canManage || hin2)
+  wa.push(await sa(`/volunteer/work/deliveries/${did}/receive`, "POST", {}, admin));
+  if (wa.join() !== "400,400,403,403,201,403,403,200,400,403,201,403,200,400,200,200,200" || !wReq || wAns || wMgr?.request?.answer !== "yes" || wk?.status !== "done" || wk?.cutTotal !== 800 || w1.me.ledgerThread !== 9 || w1.me.recvThread !== 8 || w1.ledgerGot.length !== 1
+    || w1.requests.length || !wLead || wLeadT != null || hin !== 780 || wk2?.deliveries.length !== 2 || wk2.deliveries[0].status !== "received" || wk2.deliveries[0].total !== 800 || w2.me.receivedCut !== 780 || w2.total.cut !== 780 || w2.total.people !== 1 || !w2.canWork || w2.canManage || hin2)
     note("실 봉사자 내 작업", 0, [`${wa} · 숫자 ${wReq}/${wAns}/${wLead} · 답 ${wMgr?.request?.answer} · 작업 ${wk?.status} ${wk?.cutTotal} · 출고 ${w1.me.ledgerThread} 받은 ${w1.me.recvThread} · 입고 ${hin}/${hin2} · 전달 ${wk2?.deliveries.length} · 받은 ${w2.me.receivedCut} 전체 ${w2.total.cut}/${w2.total.people}`]);
   // [C'] 다녀온 수도회 사진을 대표 사진으로 고르기 (그 수도회 사진만)
   const vpOther = db.prepare("SELECT p.id FROM visit_photos p JOIN vol_schedules s ON s.id = p.schedule_id WHERE s.monastery_id = ? LIMIT 1").get(mid)?.id;
@@ -294,15 +294,16 @@ const note = (key, w, list) => { for (const p of new Set(list)) { const k = `${k
     const me = await call("/me", "GET", null, tok.team), dup = new Set(before.map((m) => m.no)).size !== before.length;
     if (before.some((m) => m.no == null) || dup || mine?.no !== max + 1 || !me.monNos?.some(([id, no]) => id === mine?.id && no === mine?.no)) note("수도회 고정 번호", 0, [`빈 번호 ${before.filter((m) => m.no == null).length} · 겹침 ${dup} · 새 번호 ${mine?.no}/${max + 1}`]);
     /* 지운 뒤에도 번호가 그대로인 것은 DB 시험으로 확인 (여기서 지우면 '수도회 추가' 알림이 지운 기록을 가리켜 알림 검사에 걸림) */ }
-  // [E] 수도회 소통: 담당은 관리자·팀 리더가 정함(팀 봉사자만), 맡은 수도회 · 문의 기록(연락 기록) · 남은 후속 조치 숫자
-  const eLogs = (await call("/ops/mon-comm")).monasteries.find((m) => m.id === mid)?.logs || 0, eFollow = (await call("/ops/counts", "GET", null, tok.team)).counts.tmoncomm;
-  const ea = [await sa(`/ops/monasteries/${mid}/assignees`, "PUT", { userIds: [ids.team] }, tok.team), await sa(`/ops/monasteries/${mid}/assignees`, "PUT", { userIds: [ids.dept] }, tok.leader),
-    await sa(`/ops/monasteries/${mid}/assignees`, "PUT", { userIds: [ids.team, ids.leader] }, tok.leader), await sa("/ops/mon-comm", "GET", null, tok.dept),
+  // [E] 수도회 소통: 팀 봉사자 메뉴에서 숨김(2026-12-12) → 팀 봉사자·리더는 화면 API·담당 정하기 403, 건수도 안 옴. 관리자는 그대로(담당 정하기·문의 기록)
+  const eLogs = (await call("/ops/mon-comm")).monasteries.find((m) => m.id === mid)?.logs || 0;
+  const ea = [await sa(`/ops/monasteries/${mid}/assignees`, "PUT", { userIds: [ids.team] }, tok.team), await sa(`/ops/monasteries/${mid}/assignees`, "PUT", { userIds: [ids.team] }, tok.leader),
+    await sa(`/ops/monasteries/${mid}/assignees`, "PUT", { userIds: [ids.team, ids.leader] }, admin), await sa("/ops/mon-comm", "GET", null, tok.dept), await sa("/ops/mon-comm", "GET", null, tok.team), await sa("/ops/mon-comm", "GET", null, tok.leader),
     await sa("/ops/contacts", "POST", { targetType: "monastery", monasteryId: mid, date: day(0), method: "phone", purpose: "thread", content: "문의: 재료는 언제 오나요?\n응대: 재고가 들어오는 대로 차례로 보내 드림", followUp: "보낼 때 미리 연락" }, tok.team)];
-  const ec = await call("/ops/mon-comm", "GET", null, tok.team), em = ec.monasteries.find((m) => m.id === mid);
-  const eCnt = (await call("/ops/counts", "GET", null, tok.team)).counts.tmoncomm;
-  if (ea.join() !== "403,400,200,403,201" || !em?.mine || em.assignees.length !== 2 || em.logs !== eLogs + 1 || ec.canAssign || !(await call("/ops/mon-comm", "GET", null, tok.leader)).canAssign || eFollow !== 0 || eCnt < 1)
-    note("수도회 소통", 0, [`${ea} · 내 것 ${em?.mine} 담당 ${em?.assignees.length} 기록 ${em?.logs} · 숫자 ${eCnt}`]);
+  const ec = await call("/ops/mon-comm"), em = ec.monasteries.find((m) => m.id === mid);
+  const eCnt = (await call("/ops/counts", "GET", null, tok.team)).counts, eCntL = (await call("/ops/counts", "GET", null, tok.leader)).counts;
+  const eHidden = ["tedu1", "tmake1", "tins4", "tmoncomm", "n3-work"].filter((k) => k in eCnt || k in eCntL);
+  if (ea.join() !== "403,403,200,403,403,403,201" || em?.assignees.length !== 2 || em.logs !== eLogs + 1 || !ec.canAssign || eHidden.length)
+    note("수도회 소통 (팀에게 숨김)", 0, [`${ea} · 담당 ${em?.assignees.length} 기록 ${em?.logs} · 팀에 온 숫자 ${eHidden}`]);
   // 택배 영수증 사진: 부서 봉사자·관리자 (팀 봉사자는 못 올림), 4장까지
   const shipId = (await call("/ops/shipments", "GET", null, tok.dept)).shipments[0].id;
   const rp = [await sa(`/ops/shipments/${shipId}/photos`, "POST", { data: PNG }, tok.dept), await sa(`/ops/shipments/${shipId}/photos`, "POST", { data: PNG }, tok.team)];
@@ -395,16 +396,22 @@ for (const [role, steps, list] of RUNS) {
   // 왼쪽 메뉴 서랍 (휴대폰)
   if (!ONLY) { await cdp("Emulation.setDeviceMetricsOverride", { width: 360, height: 800, deviceScaleFactor: 1, mobile: true }); await ev(`document.querySelector(".mobilebar .icon-btn")?.click(); 1`); await sleep(350);
     note(`${role}${tag(steps)} 메뉴`, 360, await ev(`(() => { const s = document.querySelector(".side"); const W = innerWidth; return [...s.querySelectorAll(".side__link, .nav-badge")].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > Math.min(W, s.getBoundingClientRect().right) + 1).map((e) => "메뉴 밖으로 '" + e.innerText.slice(0, 14) + "'"); })()`));
-    // 묶음 제목은 굵고 크게, 팀은 교육 관리 → 소통 → 수도원 완제품 관리, 메뉴 이름 '불량실 사진 모음'·'실봉사자 소통'(리더)
-    if (steps && ["leader", "team", "dept"].includes(role)) { const m = await ev(`(() => { const L = [...document.querySelectorAll(".side .side__catlabel")].filter((e) => e.getClientRects().length); const cs = L.map((e) => getComputedStyle(e)); return { cats: L.map((e) => e.innerText.trim()), weak: cs.filter((c) => +c.fontWeight < 700 || parseFloat(c.fontSize) < 14).length, links: [...document.querySelectorAll(".side .side__link .side__text")].map((e) => e.innerText.trim()) }; })()`);
+    // 묶음 제목은 굵고 크게, 팀은 교육 관리 → 소통 → 수도원 완제품 관리, 팀(리더 포함)에게 숨긴 6개 화면은 메뉴에 없고 단계 번호는 1부터 이어짐
+    if (steps && ["leader", "team", "dept"].includes(role)) { const m = await ev(`(() => { const L = [...document.querySelectorAll(".side .side__catlabel")].filter((e) => e.getClientRects().length); const cs = L.map((e) => getComputedStyle(e)); return { cats: L.map((e) => e.innerText.trim()), weak: cs.filter((c) => +c.fontWeight < 700 || parseFloat(c.fontSize) < 14).length, links: [...document.querySelectorAll(".side .side__link .side__text")].map((e) => e.innerText.trim()), nums: [...document.querySelectorAll(".side .side__cat")].map((g) => [...g.querySelectorAll(".side__stepnum")].map((e) => e.textContent).join(",")) }; })()`);
       const want = role === "dept" ? null : ["교육 관리", "소통", "수도원 완제품 관리"], bad = [];
       if (!m.cats.length || m.weak) bad.push(`묶음 제목 ${m.weak}/${m.cats.length}개가 작거나 가늘어요`);
       if (want && m.cats.join() !== want.join()) bad.push(`묶음 순서 ${m.cats.join("→")}`);
-      if (role !== "dept" && (!m.links.includes("불량실 사진 모음") || m.links.includes("실타래 검수 기준"))) bad.push("불량실 사진 모음 이름");
-      if (role === "leader" && (!m.links.includes("실봉사자 소통") || m.links.includes("실 봉사자 관리"))) bad.push("실봉사자 소통 이름");
+      const HIDE = ["수도회 확인", "수도회 소통", "실봉사자 소통", "불량실 사진 모음", "제작 진행", "불량 처리"];
+      if (role !== "dept") for (const x of HIDE) if (m.links.includes(x)) bad.push(`숨길 메뉴 '${x}'`);
+      for (const n of m.nums) if (n && n !== n.split(",").map((_, i) => i + 1).join(",")) bad.push(`단계 번호 ${n}`);
       if (role === "dept" && steps === "nav3" && (!m.links.includes("불량실 사진 모음") || m.cats.at(-1) !== "소통")) bad.push(`부서 메뉴 ${m.cats.join("→")}`);
       note(`${role}${tag(steps)} 메뉴 묶음`, 360, bad); }
-    await shot(`${role}${sfx(steps)}-메뉴-360`); }
+    await shot(`${role}${sfx(steps)}-메뉴-360`);
+    // 팀(리더 포함)에게 숨긴 화면의 예전 주소 → 가장 가까운 남은 화면
+    if (steps && ["leader", "team"].includes(role)) { const bad = [];
+      for (const [from, to] of [["tedu1", "tedu2"], ["tmake1", "tmake2"], ["tins4", "tins3"], ["tmoncomm", "thome"], ["tcutmgr", "thome"], ["tthreadcrit", "thome"]]) {
+        await ev(`location.hash = "#/${from}"; 1`); await settle(); const at = await ev("location.hash"); if (at !== `#/${to}`) bad.push(`#/${from} → ${at}`); }
+      note(`${role}${tag(steps)} 숨긴 화면 주소`, 360, bad); } }
 }
 for (const e of new Set(errors)) console.log(`오류 │ ${e.split("\n").slice(0, 2).join(" ")}`);
 for (const [k, w] of problems) console.log(`${k} │ ${[...new Set(w)].join("·")}px`);
