@@ -1450,6 +1450,9 @@ jobs:
           curl -fs -H "$(bearer "$TT")" -XPUT -d '{"attendees":"가, 나","target":100,"ok":80,"bad":15,"undone":5}' $B/vs/shifts/$VSH/result | grep -q '"ok":true'
           curl -fs -H "$(bearer "$TT")" $B/vs/home | node -e 'const d=JSON.parse(require("fs").readFileSync(0));const x=d.shifts.find(s=>s.id=='$VSH');if(x.result.ok!==80||x.result.attendees!=="가, 나"||d.stats.done<95)process.exit(1)'
           curl -fs -H "$H" -XPUT -d '{"logins":[]}' $B/vs/inspectors | grep -q '"inspectors":\[\]'
+          # 지난 교육(예전 기록을 그대로 읽음): 수도회마다 visits(날짜·다녀온 사람·참석·결과·방문 사진), 홈 캘린더 택배 = ship.all, 연락처는 안 나감
+          curl -fs -H "$(bearer "$TT")" $B/vs/edu | node -e 'const s=require("fs").readFileSync(0,"utf8"),d=JSON.parse(s);if(!d.monasteries.every(m=>Array.isArray(m.visits)&&typeof m.cover==="boolean")||/"contact"|"phone"/.test(s))process.exit(1)'
+          curl -fs -H "$(bearer "$TT")" $B/vs/home | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(!Array.isArray(d.ship.all)||d.ship.all.length!==d.ship.in+d.ship.out)process.exit(1)'
           # 수도회 퍼즐 사진 = 지난 교육 사진 묶음에 수도회를 고른 것 (vs_albums.monastery_id)
           VMON=$(curl -fs -H "$(bearer "$TT")" $B/vs/edu | node -pe 'JSON.parse(require("fs").readFileSync(0)).monasteries[0].id')
           VAL=$(curl -fs -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-01","note":"교육","monasteryId":'$VMON'}' $B/vs/albums | node -pe 'JSON.parse(require("fs").readFileSync(0)).id')

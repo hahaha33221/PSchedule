@@ -2816,3 +2816,18 @@ button.vs-piece:focus-visible path { stroke: #1864ab; stroke-width: 5; }
 .vs-monm__more summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
 .vs-monm .vs-strip__img { height: 150px; }
 .vs-monm > .stack > .btn { align-self: flex-start; }
+/* 홈 캘린더의 택배 칩 (들어옴·나감 색), 지난 교육 기록 */
+.vs-cal__ev--ship { background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); }
+.vs-cal__in { color: #1971c2; font-weight: 800; }
+.vs-cal__out { color: #c2255c; font-weight: 800; }
+.vs-ships--day { margin: 0; }
+.vs-visit { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding: 10px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line-2); font-size: 14px; }
+@media (max-width: 767px) { .vs-cal__w { display: none; } }
+/* 휴대폰: 맨 위 제목 '2027 WYD 묵주만들기 봉사자'를 줄이지 않고 두 줄까지 */
+@media (max-width: 767px) {
+  .vs-top { align-items: center; }
+  .vs-top__left { flex: 1 1 auto; flex-wrap: wrap; row-gap: 2px; }
+  .vs-top__brand { font-size: 14.5px; line-height: 1.25; }
+  .vs-top__brand span { white-space: normal; overflow: visible; text-overflow: clip; word-break: keep-all; }
+  .vs-top__me .btn { padding-left: 10px; padding-right: 10px; }
+}

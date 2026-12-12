@@ -437,6 +437,14 @@ if (!ROLE || ROLE.startsWith("vs")) {
   const al = (await post("/vs/albums", { date: day(-5), note: LONG }, A)).id;
   for (let i = 0; i < 3; i++) await post(`/vs/albums/${al}/photos`, { data: PNG }, A);
   MIDNAME = db.prepare("SELECT name FROM monasteries WHERE id = ?").get(mid).name;
+  await post("/vs/ship", { date: day(0), dir: "in", party: "오늘 온 업체 택배", contents: "완제품", qty: 30 }, A);
+  // 지난 교육 (예전 화면 기록을 그대로 읽는지): 이 수도회 교육 하나를 지난 날로, 진행 봉사자·방문 사진
+  { const sid = db.prepare("SELECT id FROM vol_schedules WHERE monastery_id = ? AND table_only = 0 ORDER BY date LIMIT 1").get(mid)?.id;
+    if (sid) { db.prepare("UPDATE vol_schedules SET date = ? WHERE id = ?").run(day(-20), sid);
+      const rid = Number(db.prepare("INSERT INTO vol_roster (call_name, name) VALUES ('지난교육봉사자', '') ON CONFLICT(call_name) DO UPDATE SET name = name RETURNING id").get().id);
+      db.prepare("INSERT OR IGNORE INTO vol_edu_helpers (schedule_id, roster_id) VALUES (?, ?)").run(sid, rid);
+      db.prepare("INSERT INTO visit_photos (schedule_id, mime, data) VALUES (?, 'image/png', ?)").run(sid, Buffer.from(PNG, "base64"));
+      db.prepare("INSERT INTO team_org_info (schedule_id, status, attend, result_note) VALUES (?, 'done', 12, '지난 교육 결과 메모') ON CONFLICT(schedule_id) DO UPDATE SET status = 'done', attend = 12, result_note = '지난 교육 결과 메모'").run(sid); } }
   const al2 = (await post("/vs/albums", { date: day(-3), note: "수도회 사진", monasteryId: mid }, A)).id;
   for (let i = 0; i < 2; i++) await post(`/vs/albums/${al2}/photos`, { data: PNG }, A);
   for (const k of ["opinion", "thread", "mon"]) await post(`/vs/posts/${k}`, { body: `${LONG} 글 내용\n둘째 줄` }, V);
@@ -461,9 +469,11 @@ if (!ROLE || ROLE.startsWith("vs")) {
         // 퍼즐: 조각 글자가 조각 밖으로 넘치지 않음
         if (path === "vs/edu/mon") { await sleep(1500); const over = await ev(`[...document.querySelectorAll(".vs-piece__t > span")].filter((t) => { const a = t.parentElement.getBoundingClientRect(), b = t.getBoundingClientRect(); return b.left < a.left - 1 || b.right > a.right + 1 || b.top < a.top - 1 || b.bottom > a.bottom + 1; }).length`); if (over) note(`${label} vs 퍼즐 글자 넘침`, w, [String(over)]); }
         if (path === "vs/edu/cal") await ev(`document.querySelector(".vs-cal__cell.has-ev")?.click(); 1`);
-        // 홈 = 캘린더(교육 일정 + 검수 봉사일) + 바로 아래 택배 현황
-        if (path === "vs") { const o = await ev(`(() => { const t = [...document.querySelectorAll(".vs-card")].map((e) => e.querySelector(".vs-head__title")?.textContent.trim()); return [t.slice(0, 2).join(","), !!document.querySelector(".vs-cal__ev--inspect"), !!document.querySelector(".vs-cal__detail .vs-scard")].join("/"); })()`);
-          if (o !== "캘린더,택배 현황/true/true") note(`${label} vs 홈 구성`, w, [o]); }
+        // 홈 (위에서부터) 다가오는 검수 일정 → 캘린더(검수·택배 칩, 오늘의 검수 카드·택배 목록) → 검수 현황 → 택배 현황
+        if (path === "vs") { const o = await ev(`(() => { const t = [...document.querySelectorAll(".vs-card")].map((e) => e.querySelector(".vs-head__title")?.textContent.trim()); return [t.join(","), !!document.querySelector(".vs-cal__ev--inspect"), !!document.querySelector(".vs-cal__ev--ship .vs-cal__in"), !!document.querySelector(".vs-cal__detail .vs-scard"), !!document.querySelector(".vs-cal__detail .vs-ships--day .vs-ship")].join("/"); })()`);
+          if (o !== "다가오는 검수 일정,캘린더,검수 현황,택배 현황/true/true/true/true") note(`${label} vs 홈 구성`, w, [o]); }
+        // 기준 상자는 실·검수의 첫 탭(기준)에만
+        { const rb = await ev(`document.querySelectorAll(".vs-rule, .vs-crit").length`); const want = /^vs\/(thread|inspect)\/rule$/.test(path) ? 1 : 0; if (rb !== want) bad.push(`기준 상자 ${rb}개`); }
         await sleep(120);
         views++;
         const bad = await ev(FIND);
@@ -478,6 +488,7 @@ if (!ROLE || ROLE.startsWith("vs")) {
         if (w < 768 && m.heads) bad.push("휴대폰인데 표 머리글이 보여요 (카드가 아님)");
         if (role !== "leader" && m.edit) bad.push(`보기만 하는 계정에 입력 단추 ${m.edit}개`);
         if (m.title !== "2027 WYD 묵주만들기 봉사자") bad.push(`제목 '${m.title}'`);
+        { const cut = await ev(`(() => { const t = document.querySelector(".vs-top__brand span"); return !t || t.scrollWidth > t.clientWidth + 1 || t.getClientRects().length > 2 || t.getBoundingClientRect().height > 44; })()`); if (cut) bad.push("맨 위 제목이 잘리거나 세 줄 이상"); }
         // 수도회 고정 번호: 목록·검수 기록·택배의 수도회 이름은 '12. 수도회명'
         if (/edu\/mon|inspect\/(records|ship)/.test(path)) { const names = await ev(`[...document.querySelectorAll(".vs-piece__t > span, .vs-table td[data-label='수도회'], .vs-table td[data-label='수도회·보낸 곳']")].map((e) => e.innerText.trim()).filter((t) => t && t !== "-" && !/업체/.test(t))`);
           const no = names.filter((t) => !/^\d+\. /.test(t)); if (!names.length || no.length) bad.push(`번호 없는 수도회 ${no.slice(0, 2).join(", ") || "(목록 없음)"}`); }
@@ -486,8 +497,8 @@ if (!ROLE || ROLE.startsWith("vs")) {
         note(key, w, bad);
         await shot(`${label}-${path.replace(/\//g, "_")}-${w}`);
         // 퍼즐 조각을 누르면 수도회 창 (수도회명·다녀온 날짜·사람·사진, 자세히 접기)
-        if (path === "vs/edu/mon") { const r = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); const p = [...document.querySelectorAll("button.vs-piece")].find((b) => b.title.endsWith(" " + ${JSON.stringify(MIDNAME)})) || document.querySelector("button.vs-piece"); if (!p) return "조각 없음"; p.focus(); p.click(); await s(900); const d = document.querySelector("dialog[open]"); if (!d) return "창 없음"; const imgs = [...d.querySelectorAll("img")]; return [d.querySelector("dt")?.textContent, !!d.querySelector("details.vs-monm__more"), imgs.length, imgs.filter((i) => i.naturalWidth).length].join("/"); })()`);
-          dialogs++; if (!/^다녀온 날짜\/true\/([1-9]\d*)\/\1$/.test(r)) note(`${label} vs 퍼즐 창`, w, [r]); else note(`${label} vs 퍼즐 창`, w, await ev(FIND)); await shot(`${label}-vs_edu_mon-${w}-창`); await ev(`document.querySelector("dialog[open]")?.close(); 1`); }
+        if (path === "vs/edu/mon") { const r = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); const p = [...document.querySelectorAll("button.vs-piece")].find((b) => b.title.endsWith(" " + ${JSON.stringify(MIDNAME)})) || document.querySelector("button.vs-piece"); if (!p) return "조각 없음"; p.focus(); p.click(); await s(900); const d = document.querySelector("dialog[open]"); if (!d) return "창 없음"; const imgs = [...d.querySelectorAll("img")]; return [d.querySelector("dt")?.textContent, !!d.querySelector("details.vs-monm__more"), imgs.length, imgs.filter((i) => i.naturalWidth).length, d.textContent.includes("지난교육봉사자"), d.textContent.includes("지난 교육 결과 메모")].join("/"); })()`);
+          dialogs++; if (!/^다녀온 날짜\/true\/([3-9]|\d\d+)\/\1\/true\/true$/.test(r)) note(`${label} vs 퍼즐 창`, w, [r]); else note(`${label} vs 퍼즐 창`, w, await ev(FIND)); await shot(`${label}-vs_edu_mon-${w}-창`); await ev(`document.querySelector("dialog[open]")?.close(); 1`); }
         // 관리자: 입력 창을 열어 보기 (저장하지 않음)
         if (role === "leader") {
           const n = await ev(`(window.__t = [...document.querySelectorAll("main button")].filter((b) => b.getClientRects().length && /^\\+ |^고치기$|^결과 입력하기$|^일정 만들기$/.test(b.textContent.trim())).slice(0, 3)).length`);

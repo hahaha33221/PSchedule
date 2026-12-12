@@ -225,12 +225,35 @@ export function createVsite(db, h) {
     eduDate: m.edu_date || m.first_edu || "", address: m.address || "", inspectDate: m.inspect_date || "", volunteers: m.volunteers || "",
     qty: m.rosary_qty ?? m.sched_qty ?? null, product: m.product || "", returnQty: m.return_qty ?? null
   });
+  // 지난 교육 (예전 화면의 기록을 그대로 읽음, 옮기지 않음): 수도회 교육 일정 vol_schedules + 결과 team_org_info(상태·참석·결과 메모·담당 봉사자, 연락처 칸은 읽지 않음)
+  // + 진행 봉사자 vol_edu_helpers → vol_roster(부르는 이름) + 방문 사진 visit_photos, 수도회 대표 사진 monastery_covers
+  const visitInfo = () => {
+    const helpers = new Map(), photos = new Map(), info = new Map();
+    for (const x of db.prepare("SELECT h.schedule_id, r.call_name FROM vol_edu_helpers h JOIN vol_roster r ON r.id = h.roster_id ORDER BY r.call_name").all()) { if (!helpers.has(x.schedule_id)) helpers.set(x.schedule_id, []); helpers.get(x.schedule_id).push(x.call_name); }
+    for (const x of db.prepare("SELECT id, schedule_id FROM visit_photos ORDER BY id").all()) { if (!photos.has(x.schedule_id)) photos.set(x.schedule_id, []); photos.get(x.schedule_id).push(x.id); }
+    for (const x of db.prepare("SELECT schedule_id, helper, status, attend, result_note FROM team_org_info").all()) info.set(x.schedule_id, x);
+    return { helpers, photos, info };
+  };
+  const visitOut = (s, v) => {
+    const f = v.info.get(s.id) || {}, names = [...new Set([...(v.helpers.get(s.id) || []), ...String(f.helper || "").split(/[,·]/).map((x) => x.trim()).filter(Boolean)])];
+    return { people: names, done: f.status === "done", attend: f.attend ?? null, result: f.result_note || "", photos: v.photos.get(s.id) || [] };
+  };
+  const monVisits = () => {
+    const v = visitInfo(), by = new Map();
+    for (const s of db.prepare("SELECT id, monastery_id, date, start_time FROM vol_schedules WHERE monastery_id IS NOT NULL AND table_only = 0 AND date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' ORDER BY date, start_time").all()) {
+      if (!by.has(s.monastery_id)) by.set(s.monastery_id, []);
+      by.get(s.monastery_id).push({ id: s.id, date: s.date, time: s.start_time || "", ...visitOut(s, v) });
+    }
+    const covers = new Set(db.prepare("SELECT monastery_id FROM monastery_covers").all().map((x) => x.monastery_id));
+    return { by, covers };
+  };
   const events = () => {
     const own = db.prepare("SELECT id, date, kind, title, detail FROM vs_events ORDER BY date, id").all().map((e) => ({ ...e, src: "vs" }));
     // 기존 교육 일정(수도회 방문)은 보기만: 고치기는 직원 화면에서
+    const v = visitInfo();
     const edu = db.prepare(`SELECT s.id, s.date, s.title, s.start_time, s.end_time, s.place, s.note, m.name AS mon, m.no AS mon_no FROM vol_schedules s LEFT JOIN monasteries m ON m.id = s.monastery_id
       WHERE s.monastery_id IS NOT NULL AND s.table_only = 0 AND s.date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' ORDER BY s.date`).all()
-      .map((s) => ({ id: s.id, date: s.date, kind: "edu", time: s.start_time || "", title: s.mon ? `${monLabel(s.mon_no, s.mon)} 교육` : s.title, detail: [s.start_time && `${s.start_time}${s.end_time ? `~${s.end_time}` : ""}`, s.place, s.note].filter(Boolean).join(" · "), src: "sched" }));
+      .map((s) => ({ id: s.id, date: s.date, kind: "edu", time: s.start_time || "", title: s.mon ? `${monLabel(s.mon_no, s.mon)} 교육` : s.title, detail: [s.start_time && `${s.start_time}${s.end_time ? `~${s.end_time}` : ""}`, s.place, s.note].filter(Boolean).join(" · "), src: "sched", visit: visitOut(s, v) }));
     return [...own, ...edu].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   };
   const shipRows = () => db.prepare(`SELECT s.id, s.direction, s.monastery_id, s.party_name, s.contents, s.qty, s.note, s.status,
@@ -273,9 +296,12 @@ export function createVsite(db, h) {
     home: (u, admin) => {
       const ship = shipRows();
       const sh = shifts();
-      return { events: events(), shifts: sh, stats: inspStats(sh), ship: { in: ship.filter((s) => s.dir === "in").length, out: ship.filter((s) => s.dir === "out").length, recent: ship.slice(0, 6) } };
+      return { events: events(), shifts: sh, stats: inspStats(sh), ship: { in: ship.filter((s) => s.dir === "in").length, out: ship.filter((s) => s.dir === "out").length, recent: ship.slice(0, 6), all: ship } };
     },
-    edu: () => ({ events: events(), albums: albums(), monasteries: monRows().map(monOut) }),
+    edu: () => {
+      const { by, covers } = monVisits();
+      return { events: events(), albums: albums(), monasteries: monRows().map((m) => ({ ...monOut(m), visits: by.get(m.id) || [], cover: covers.has(m.id) })) };
+    },
     thread: () => ({
       rule: rule("thread"),
       supply: db.prepare("SELECT id, date, person, skeins, note FROM vs_thread_supply ORDER BY date DESC, id DESC").all(),
@@ -368,9 +394,9 @@ export function createVsite(db, h) {
     }
 
     // 사진 보기 (로그인한 계정 누구나)
-    if ((m = path.match(/^\/api\/vs\/photo\/(album|defect|crit|rule|result)\/(\d+)$/)) && method === "GET") {
-      const t = { album: "vs_album_photos", defect: "vs_defect_photos", crit: "thread_criteria_photos", rule: "vs_rule_photos", result: "vs_shift_results" }[m[1]];
-      const ph = db.prepare(`SELECT mime, data FROM ${t} WHERE ${m[1] === "result" ? "shift_id" : "id"} = ?${m[1] === "crit" ? " AND kind = 'bad'" : m[1] === "result" ? " AND data IS NOT NULL" : ""}`).get(Number(m[2]));
+    if ((m = path.match(/^\/api\/vs\/photo\/(album|defect|crit|rule|result|visit|cover)\/(\d+)$/)) && method === "GET") {
+      const t = { album: "vs_album_photos", defect: "vs_defect_photos", crit: "thread_criteria_photos", rule: "vs_rule_photos", result: "vs_shift_results", visit: "visit_photos", cover: "monastery_covers" }[m[1]];
+      const ph = db.prepare(`SELECT mime, data FROM ${t} WHERE ${m[1] === "result" ? "shift_id" : m[1] === "cover" ? "monastery_id" : "id"} = ?${m[1] === "crit" ? " AND kind = 'bad'" : m[1] === "result" ? " AND data IS NOT NULL" : ""}`).get(Number(m[2]));
       if (!ph) throw missing("사진");
       return sendPhoto(res, ph);
     }
