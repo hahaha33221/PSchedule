@@ -118,6 +118,7 @@ export function addVsTables(db) {
   col("return_qty", "INTEGER");
   // 검수 봉사일(team_shifts)의 묵주 수량 (빈 칸)
   // 지난 교육 사진 묶음의 수도회 (빈 칸): 수도회 퍼즐 조각을 누르면 그 수도회 사진으로 보임
+  if (!has("vs_album_photos", "created_by")) db.exec("ALTER TABLE vs_album_photos ADD COLUMN created_by INTEGER REFERENCES users(id) ON DELETE SET NULL"); // 올린 사람 (빈 칸으로 추가)
   if (!has("vs_albums", "monastery_id")) db.exec("ALTER TABLE vs_albums ADD COLUMN monastery_id INTEGER REFERENCES monasteries(id) ON DELETE SET NULL");
   if (!has("team_shifts", "vs_qty")) db.exec("ALTER TABLE team_shifts ADD COLUMN vs_qty INTEGER");
   db.exec(`
@@ -135,6 +136,12 @@ export function addVsTables(db) {
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     -- 검수 기준 항목별 예시 사진 (item = 기준 줄 번호)
+    CREATE TABLE IF NOT EXISTS vs_roles (       -- 내 프로필: 팀 봉사자 역할 (없으면 공통)
+      user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      role       TEXT NOT NULL CHECK (role IN ('thread', 'edu', 'all')),
+      updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
     CREATE TABLE IF NOT EXISTS vs_rule_photos (
       id         INTEGER PRIMARY KEY,
       kind       TEXT NOT NULL DEFAULT 'inspect',
@@ -191,6 +198,9 @@ export function createVsite(db, h) {
   // 검수 결과 입력 목록 (settings vs_inspectors = 계정 id 배열, 관리자 목록과 따로)
   const inspectorIds = () => { try { const v = JSON.parse(setting("vs_inspectors") || "[]"); return Array.isArray(v) ? v.filter(Number.isInteger) : []; } catch { return []; } };
   const isInspector = (u) => !!u && inspectorIds().includes(u.id);
+  // 내 프로필 역할: thread 실 / edu 교육·검수 / all 공통 (기본)
+  const roleOf = (id) => db.prepare("SELECT role FROM vs_roles WHERE user_id = ?").get(id)?.role || "all";
+  const teamUsers = () => db.prepare("SELECT u.id, u.name, u.login, COALESCE(r.role, 'all') AS role FROM users u LEFT JOIN vs_roles r ON r.user_id = u.id WHERE u.volunteer = 1 AND u.vol_kind IN ('team', 'both') ORDER BY u.name, u.id").all();
   const siteOn = () => setting("vs_site") !== "0";
   // 새 화면을 쓸 수 있는 계정: 팀 봉사자(지금 쓰는 쪽이 팀), 직원 관리자(미리보기), 관리자 목록에 있는 사람. 부서 봉사자는 못 씀
   const canUse = (u) => !!u && ((u.volunteer && u.vol_kind === "team") || (!u.volunteer && u.role === "admin") || isAdmin(u));
@@ -273,9 +283,11 @@ export function createVsite(db, h) {
   ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.at < b.at ? 1 : -1));
   const albums = () => {
     const photos = new Map();
-    for (const p of db.prepare("SELECT id, album_id FROM vs_album_photos ORDER BY id").all()) { if (!photos.has(p.album_id)) photos.set(p.album_id, []); photos.get(p.album_id).push(p.id); }
-    return db.prepare("SELECT a.id, a.date, a.note, a.monastery_id, m.name AS mon, m.no AS mon_no FROM vs_albums a LEFT JOIN monasteries m ON m.id = a.monastery_id ORDER BY a.date DESC, a.id DESC").all()
-      .map((a) => ({ id: a.id, date: a.date, note: a.note, monasteryId: a.mon ? a.monastery_id : null, mon: a.mon ? monLabel(a.mon_no, a.mon) : "", photos: photos.get(a.id) || [] }));
+    const by = new Map(); // 올린 사람 = 묶음을 만든 사람 + 사진을 더 올린 사람 (이름만)
+    const addBy = (aid, name) => { if (!name) return; if (!by.has(aid)) by.set(aid, []); if (!by.get(aid).includes(name)) by.get(aid).push(name); };
+    for (const p of db.prepare("SELECT p.id, p.album_id, u.name FROM vs_album_photos p LEFT JOIN users u ON u.id = p.created_by ORDER BY p.id").all()) { if (!photos.has(p.album_id)) photos.set(p.album_id, []); photos.get(p.album_id).push(p.id); addBy(p.album_id, p.name); }
+    return db.prepare("SELECT a.id, a.date, a.note, a.monastery_id, m.name AS mon, m.no AS mon_no, u.name AS by_name FROM vs_albums a LEFT JOIN monasteries m ON m.id = a.monastery_id LEFT JOIN users u ON u.id = a.created_by ORDER BY a.date DESC, a.id DESC").all()
+      .map((a) => ({ id: a.id, date: a.date, note: a.note, monasteryId: a.mon ? a.monastery_id : null, mon: a.mon ? monLabel(a.mon_no, a.mon) : "", photos: photos.get(a.id) || [], by: [...new Set([a.by_name, ...(by.get(a.id) || [])].filter(Boolean))] }));
   };
 
   // 검수 봉사일(team_shifts)과 신청(team_shift_users): 예전 팀 '캘린더'와 같은 기록 (신청자는 이름만)
@@ -296,7 +308,7 @@ export function createVsite(db, h) {
     home: (u, admin) => {
       const ship = shipRows();
       const sh = shifts();
-      return { events: events(), shifts: sh, stats: inspStats(sh), ship: { in: ship.filter((s) => s.dir === "in").length, out: ship.filter((s) => s.dir === "out").length, recent: ship.slice(0, 6), all: ship } };
+      return { events: events(), shifts: sh, stats: inspStats(sh), ship: { in: ship.filter((s) => s.dir === "in").length, out: ship.filter((s) => s.dir === "out").length, recent: ship.slice(0, 6), all: ship }, monasteries: monRows().map((m) => ({ id: m.id, no: m.no ?? null, name: m.name })) };
     },
     edu: () => {
       const { by, covers } = monVisits();
@@ -368,12 +380,27 @@ export function createVsite(db, h) {
     if (mid != null && !db.prepare("SELECT 1 FROM monasteries WHERE id = ?").get(mid)) throw bad("수도회를 다시 골라 주세요.");
     return mid;
   };
+  const LINK_LABEL = { vol_schedules: "교육 일정", shipments: "택배", vs_inspections: "검수 기록", vs_albums: "사진 묶음", monastery_covers: "대표 사진", monastery_assignees: "담당자", contact_logs: "연락 기록", thread_handouts: "실 나눔", fin_moves: "회계 기록", monastery_status_log: "상태 기록", vol_requests: "봉사 요청", stock_moves: "재고 이동", inspections: "검수", team_shifts: "검수 일정" };
+  const monLinks = (id) => {
+    const out = [];
+    for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) {
+      for (const fk of db.prepare(`PRAGMA foreign_key_list("${name}")`).all()) {
+        if (fk.table !== "monasteries") continue;
+        const n = db.prepare(`SELECT COUNT(*) AS n FROM "${name}" WHERE "${fk.from}" = ?`).get(id).n;
+        if (n) out.push({ table: name, label: LINK_LABEL[name] || name, n });
+      }
+    }
+    return out;
+  };
   async function route(req, res, user, path, method, url) {
     if (!canUse(user)) return send(res, 403, { error: "볼 수 없는 계정이에요." });
     const admin = isAdmin(user);
     const need = () => { if (!admin) throw forbid("이 기록은 관리자만 입력할 수 있어요."); };
+    // 교육 사진 올리기(묶음 만들기·사진 더 올리기)는 팀 봉사자 누구나 + 관리자 목록. 지우기·묶음 고치기는 관리자 목록만. 직원 관리자 미리보기는 보기만
+    const uploader = admin || (user.volunteer && user.vol_kind === "team");
+    const needUpload = () => { if (!uploader) throw forbid("사진은 팀 봉사자만 올릴 수 있어요."); };
     let m;
-    if (method === "GET" && (m = path.match(/^\/api\/vs\/(home|edu|thread|inspect|comm)$/))) return send(res, 200, { admin, inspector: isInspector(user), me: { id: user.id, name: user.name }, ...SECTIONS[m[1]](user, admin) });
+    if (method === "GET" && (m = path.match(/^\/api\/vs\/(home|edu|thread|inspect|comm)$/))) return send(res, 200, { admin, uploader, inspector: isInspector(user), me: { id: user.id, name: user.name, role: roleOf(user.id) }, ...SECTIONS[m[1]](user, admin) });
 
 
     // 게시판 글쓰기: 누구나 (의견 게시판 = 기존 board_posts, 실봉사자·수도회 소통 = vs_posts). 지우기는 관리자만
@@ -487,6 +514,14 @@ export function createVsite(db, h) {
     if ((m = path.match(/^\/api\/vs\/monasteries(?:\/(\d+))?$/)) && method !== "GET") {
       need();
       const id = m[1] ? Number(m[1]) : null;
+      // 수도회 지우기: 이 수도회를 가리키는 기록이 하나라도 있으면 막고 무엇이 몇 건인지 알려 줌 (표는 외래 키로 찾음)
+      if (method === "DELETE" && id) {
+        if (!db.prepare("SELECT 1 FROM monasteries WHERE id = ?").get(id)) throw missing("수도회");
+        const linked = monLinks(id);
+        if (linked.length) return send(res, 409, { error: `연결된 기록이 있어 지울 수 없어요: ${linked.map((x) => `${x.label} ${x.n}건`).join(", ")}`, linked });
+        db.prepare("DELETE FROM monasteries WHERE id = ?").run(id);
+        return send(res, 204);
+      }
       const v = monInput(await readBig(req));
       const dup = db.prepare("SELECT id FROM monasteries WHERE name = ?").get(v.name);
       if (dup && dup.id !== id) throw bad("같은 이름의 수도회가 이미 있어요.");
@@ -507,6 +542,23 @@ export function createVsite(db, h) {
       const r = db.prepare("INSERT INTO notices (title, body, audience, created_by) VALUES (?, ?, 'all', ?)").run(title, body, user.id);
       return send(res, 201, { id: Number(r.lastInsertRowid) });
     }
+    // 봉사자 역할 (관리자 목록): 목록 보기·하나씩 고르기
+    if (path === "/api/vs/roles" && method === "GET") { need(); return send(res, 200, { users: teamUsers().map((u) => ({ id: u.id, name: u.name, role: u.role })) }); }
+    if ((m = path.match(/^\/api\/vs\/roles\/(\d+)$/)) && method === "PUT") {
+      need();
+      const b = await readBig(req), role = String(b.role || ""), uid = Number(m[1]);
+      if (!["thread", "edu", "all"].includes(role)) throw bad("역할을 골라 주세요.");
+      if (!teamUsers().some((u) => u.id === uid)) throw missing("팀 봉사자");
+      db.prepare("INSERT INTO vs_roles (user_id, role, updated_by) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET role = excluded.role, updated_by = excluded.updated_by, updated_at = datetime('now')").run(uid, role, user.id);
+      return send(res, 200, { ok: true, role });
+    }
+    if ((m = path.match(/^\/api\/vs\/notices\/(\d+)$/)) && method === "PUT") {
+      need();
+      const b = await readBig(req), title = str(b.title, 120), body = str(b.body, 5000);
+      if (!title) throw bad("제목을 적어 주세요.");
+      if (!db.prepare("UPDATE notices SET title = ?, body = ? WHERE id = ? AND audience = 'all'").run(title, body, Number(m[1])).changes) throw missing("공지");
+      return send(res, 200, { ok: true });
+    }
     if ((m = path.match(/^\/api\/vs\/notices\/(\d+)$/)) && method === "DELETE") {
       need();
       if (!db.prepare("DELETE FROM notices WHERE id = ? AND audience = 'all'").run(Number(m[1])).changes) throw missing("공지");
@@ -518,13 +570,19 @@ export function createVsite(db, h) {
       const r = db.prepare("INSERT INTO vs_defect_photos (date, note, mime, data, created_by) VALUES (?, ?, ?, ?, ?)").run(dateOf(b.date, bad), str(b.note), mime, buf, user.id);
       return send(res, 201, { id: Number(r.lastInsertRowid) });
     }
+    if ((m = path.match(/^\/api\/vs\/defects\/(\d+)$/)) && method === "PUT") {
+      need();
+      const b = await readBig(req);
+      if (!db.prepare("UPDATE vs_defect_photos SET date = ?, note = ? WHERE id = ?").run(dateOf(b.date, bad), str(b.note), Number(m[1])).changes) throw missing("사진");
+      return send(res, 200, { ok: true });
+    }
     if ((m = path.match(/^\/api\/vs\/defects\/(\d+)$/)) && method === "DELETE") {
       need();
       if (!db.prepare("DELETE FROM vs_defect_photos WHERE id = ?").run(Number(m[1])).changes) throw missing("사진");
       return send(res, 204);
     }
     if (path === "/api/vs/albums" && method === "POST") {
-      need();
+      needUpload();
       const b = await readBig(req);
       const r = db.prepare("INSERT INTO vs_albums (date, note, monastery_id, created_by) VALUES (?, ?, ?, ?)").run(dateOf(b.date, bad), str(b.note), albumMon(b), user.id);
       return send(res, 201, { id: Number(r.lastInsertRowid) });
@@ -541,12 +599,12 @@ export function createVsite(db, h) {
       return send(res, 204);
     }
     if ((m = path.match(/^\/api\/vs\/albums\/(\d+)\/photos$/)) && method === "POST") {
-      need();
+      needUpload();
       const aid = Number(m[1]);
       if (!db.prepare("SELECT 1 FROM vs_albums WHERE id = ?").get(aid)) throw missing("사진 묶음");
       if (db.prepare("SELECT COUNT(*) AS n FROM vs_album_photos WHERE album_id = ?").get(aid).n >= 20) throw bad("한 묶음에 사진은 20장까지 올릴 수 있어요.");
       const { buf, mime } = photoOf(await readBig(req));
-      const r = db.prepare("INSERT INTO vs_album_photos (album_id, mime, data) VALUES (?, ?, ?)").run(aid, mime, buf);
+      const r = db.prepare("INSERT INTO vs_album_photos (album_id, mime, data, created_by) VALUES (?, ?, ?, ?)").run(aid, mime, buf, user.id);
       return send(res, 201, { id: Number(r.lastInsertRowid) });
     }
     if ((m = path.match(/^\/api\/vs\/album-photos\/(\d+)$/)) && method === "DELETE") {

@@ -1462,8 +1462,60 @@ jobs:
           curl -fs -H "$(bearer "$TT")" -XPOST -d '{"body":"의견"}' $B/vs/posts/opinion | grep -q '"ok":true'
           curl -fs -H "$(bearer "$TT")" $B/vs/comm | grep -q '"body":"의견"'
           curl -fs -H "$(bearer "$TT")" $B/vs/edu | node -e 'const s=require("fs").readFileSync(0,"utf8"),d=JSON.parse(s);if(!d.admin||!Array.isArray(d.monasteries)||/"phone"|contact_?[nN]ame/.test(s))process.exit(1)'
+          # 지우기·고치기 (관리자 목록): 새로 만든 기록을 지우면 204, 다시 지우면 404. 공지·불량실 사진 고치기, 수도회 지우기는 연결된 기록이 있으면 409(무엇이 몇 건)
+          VID() { node -pe 'JSON.parse(require("fs").readFileSync(0)).id'; }
+          VC() { curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" "$@"; }
+          VDEL() { test "$(VC -XDELETE "$B$1")" = 204 && test "$(VC -XDELETE "$B$1")" = 404; }
+          VDEL /vs/events/$(curl -fs -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-13","kind":"edu","title":"지울 일정"}' $B/vs/events | VID)
+          VDEL /vs/supply/$(curl -fs -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-13","person":"가","skeins":3}' $B/vs/supply | VID)
+          VDEL /vs/cut/$(curl -fs -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-13","person":"가","qty":30}' $B/vs/cut | VID)
+          VDEL /vs/handovers/$(curl -fs -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-13","person":"가","kind":"give","item":"실","qty":2}' $B/vs/handovers | VID)
+          VDEL /vs/shifts/$(curl -fs -H "$(bearer "$TT")" -XPOST -d '{"date":"2030-12-16","startTime":"10:00","need":1}' $B/vs/shifts | VID)
+          VDEL /vs/ship/$(curl -fs -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-13","dir":"in","party":"지울 업체","contents":"실","qty":1}' $B/vs/ship | VID)
+          VDEL /vs/rule-photos/$(curl -fs -H "$(bearer "$TT")" -XPOST -d "{\"item\":1,\"data\":\"$PNG\"}" $B/vs/rule-photos | VID)
+          VNO=$(curl -fs -H "$(bearer "$TT")" -XPOST -d '{"title":"고칠 공지","body":"처음"}' $B/vs/notices | VID)
+          curl -fs -H "$(bearer "$TT")" -XPUT -d '{"title":"고친 공지","body":"나중"}' $B/vs/notices/$VNO | grep -q '"ok":true'
+          curl -fs -H "$(bearer "$TT")" $B/vs/comm | grep -q '"title":"고친 공지"'
+          test "$(VC -XPUT -d '{"title":""}' $B/vs/notices/$VNO)" = 400
+          VDEL /vs/notices/$VNO
+          VDF=$(curl -fs -H "$(bearer "$TT")" -XPOST -d "{\"date\":\"2026-12-13\",\"note\":\"처음\",\"data\":\"$PNG\"}" $B/vs/defects | VID)
+          curl -fs -H "$(bearer "$TT")" -XPUT -d '{"date":"2026-12-10","note":"고친 설명"}' $B/vs/defects/$VDF | grep -q '"ok":true'
+          curl -fs -H "$(bearer "$TT")" $B/vs/thread | grep -q '"note":"고친 설명"'
+          VDEL /vs/defects/$VDF
+          VAL3=$(curl -fs -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-03"}' $B/vs/albums | VID)
+          VDEL /vs/album-photos/$(curl -fs -H "$(bearer "$TT")" -XPOST -d "{\"data\":\"$PNG\"}" $B/vs/albums/$VAL3/photos | VID)
+          VDEL /vs/albums/$VAL3
+          curl -fs -H "$(bearer "$TT")" -XPOST -d '{"body":"지울 글"}' $B/vs/posts/thread | grep -q '"ok":true'
+          VDEL /vs/posts/thread/$(curl -fs -H "$(bearer "$TT")" $B/vs/thread | node -pe 'JSON.parse(require("fs").readFileSync(0)).posts.find(p=>p.body==="지울 글").id')
+          VM1=$(curl -fs -H "$(bearer "$TT")" -XPOST -d '{"name":"지울 시험 수도회","state":"wait"}' $B/vs/monasteries | VID)
+          VDEL /vs/monasteries/$VM1
+          VM2=$(curl -fs -H "$(bearer "$TT")" -XPOST -d '{"name":"연결된 시험 수도회","state":"wait"}' $B/vs/monasteries | VID)
+          VS2=$(curl -fs -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-13","dir":"out","monasteryId":'$VM2',"contents":"실","qty":1}' $B/vs/ship | VID)
+          curl -s -H "$(bearer "$TT")" -XDELETE $B/vs/monasteries/$VM2 | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(!/택배 1건/.test(d.error)||d.linked[0].n!==1)process.exit(1)'
+          test "$(VC -XDELETE $B/vs/monasteries/$VM2)" = 409
+          VDEL /vs/ship/$VS2
+          VDEL /vs/monasteries/$VM2
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -XDELETE $B/vs/monasteries/$VMON)" = 403
+          # 내 프로필 역할 (관리자 목록이 정함, 기본 공통): 홈 me.role, 서버 명령 vs-role
+          curl -fs -H "$(bearer "$TT")" $B/vs/home | grep -q '"role":"all"'
+          VTID=$(curl -fs -H "$(bearer "$TT")" $B/vs/roles | node -pe 'JSON.parse(require("fs").readFileSync(0)).users.find(u=>u.name==="새화면팀").id')
+          curl -fs -H "$(bearer "$TT")" -XPUT -d '{"role":"edu"}' $B/vs/roles/$VTID | grep -q '"role":"edu"'
+          curl -fs -H "$(bearer "$TT")" $B/vs/home | grep -q '"role":"edu"'
+          test "$(VC -XPUT -d '{"role":"boss"}' $B/vs/roles/$VTID)" = 400
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" $B/vs/roles)" = 403
+          ADM vs-role vsteam 실 | grep -q '새화면팀 (vsteam) → 실'
+          curl -fs -H "$(bearer "$TT")" $B/vs/home | grep -q '"role":"thread"'
           curl -fs -H "$H" -XPUT -d '{"logins":[]}' $B/vs/admins | grep -q '"admins":\[\]'
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-13","kind":"edu","title":"x"}' $B/vs/events)" = 403
+          # 교육 사진 올리기는 팀 봉사자 누구나(올린 사람이 묶음에 남음), 묶음 고치기·지우기·사진 지우기는 관리자 목록만, 직원 관리자 미리보기는 못 올림
+          curl -fs -H "$(bearer "$TT")" $B/vs/edu | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(d.admin||!d.uploader)process.exit(1)'
+          VAL2=$(curl -fs -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-02","note":"봉사자가 올림"}' $B/vs/albums | node -pe 'JSON.parse(require("fs").readFileSync(0)).id')
+          VPH=$(curl -fs -H "$(bearer "$TT")" -XPOST -d "{\"data\":\"$PNG\"}" $B/vs/albums/$VAL2/photos | node -pe 'JSON.parse(require("fs").readFileSync(0)).id')
+          curl -fs -H "$(bearer "$TT")" $B/vs/edu | node -e 'const d=JSON.parse(require("fs").readFileSync(0));const a=d.albums.find(x=>x.id=='$VAL2');if(!a||a.photos.length!==1||a.by.join()!=="새화면팀")process.exit(1)'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPUT -d '{"date":"2026-12-02","note":"x"}' $B/vs/albums/$VAL2)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XDELETE $B/vs/albums/$VAL2)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XDELETE $B/vs/album-photos/$VPH)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -XPOST -d '{"date":"2026-12-02"}' $B/vs/albums)" = 403
 
       - name: 배포 설정 검사
         run: |

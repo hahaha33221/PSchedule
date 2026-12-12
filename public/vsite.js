@@ -8,18 +8,30 @@
   const WD = ["일", "월", "화", "수", "목", "금", "토"];
   const KIND = { edu: "교육", thread: "실", inspect: "검수" };
   const STATE = { soft: "부드러움", mid: "중간딴딴", hard: "딴딴" };
-  const MONTHS = ["2026-12", "2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06", "2027-07", "2027-08"]; // 달력에서 고를 수 있는 달 (WYD 2027 8월까지)
+  const FIRST_MONTH = "2026-09"; // 첫 교육(2026-09-06)이 있는 달
+  // 달력에서 고를 수 있는 달: 2026년 9월(또는 더 이른 기록) ~ 마지막 일정·택배가 있는 달(이번 달보다 이르면 이번 달, 검수 일정을 만드는 관리자는 2027년 8월까지)
+  const LAST_MONTH = "2027-08"; // WYD 2027 8월: 관리자가 검수 일정을 만들 수 있는 마지막 달
+  const monthsOf = (dates, toAtLeast = "") => {
+    const ym = dates.filter((x) => /^\d{4}-\d{2}/.test(x || "")).map((x) => x.slice(0, 7)), now = todayK().slice(0, 7);
+    const from = [FIRST_MONTH, ...ym].sort()[0], to = [now, toAtLeast, ...ym].sort().at(-1), out = [];
+    for (let [y, m] = parts(from + "-01"); `${y}-${String(m).padStart(2, "0")}` <= to; m === 12 ? (y++, m = 1) : m++) out.push(`${y}-${String(m).padStart(2, "0")}`);
+    return out;
+  };
+  // 2. 실봉사 = 털실 뭉치(둥근 공 + 비스듬한 곡선 줄 + 오른쪽 아래로 늘어진 실 끝, 작은 고리 하나 후 가로로 끝남)
+  const ICON_YARN = "M17.5 10.5a7 7 0 1 1-14 0a7 7 0 1 1 14 0 M6 5.4c3 1.2 5.9 4.7 6.7 11 M10.3 3.6c2.6 1.6 5 5.2 5.8 10 M3.8 9.3c2.6.9 4.6 3.5 5.3 7.7 M14.7 4.6c1.3 1.4 2.3 3.2 2.8 5.2 M15.3 15.6c1.3 1.8 2.8 3.2 4.1 2.9c1.4-.3 1.2-2.4-.2-2.3c-1.5.1-1.6 2.3-.2 3.1c.8.4 1.9.4 3.2.4";
+  // 3. 검수봉사 = 채운 라틴 십자가(세로가 길고 네 끝이 마름모, 끝 바로 안쪽이 오목하게 좁아지는 고딕풍). "FILL " 로 시작하면 채움
+  const ICON_CROSS = "FILL M12 1.2L14.1 3.6Q13.2 4.1 13.2 5.2V6.8H16.6Q17.5 6.8 18 5.9L20.6 8L18 10.1Q17.5 9.2 16.6 9.2H13.2V18.6Q13.2 19.7 14.1 20.2L12 22.8L9.9 20.2Q10.8 19.7 10.8 18.6V9.2H7.4Q6.5 9.2 6 10.1L3.4 8L6 5.9Q6.5 6.8 7.4 6.8H10.8V5.2Q10.8 4.1 9.9 3.6Z";
   const SECTIONS = [
     { key: "home", label: "홈", short: "홈", ic: "M4 11l8-6.5 8 6.5V20H4z M10 20v-5h4v5" },
     { key: "edu", label: "1. 교육봉사", short: "교육", ic: "M4 5h16v15H4z M4 10h16 M9 3v4 M15 3v4", subs: [["cal", "교육 캘린더"], ["photos", "지난 교육 사진"], ["mon", "수도회별 교육봉사"]] },
-    { key: "thread", label: "2. 실봉사", short: "실", ic: "M5 19c3-9 11-5 14-14 M7 7c2 2 4 1 6 4 M6 14c3 0 5 2 7 5", subs: [["rule", "실 작업 기준"], ["supply", "공급된 타래실"], ["cut", "자른 실"], ["defect", "불량실 사진 모음"], ["talk", "실봉사자 소통"]] },
-    { key: "inspect", label: "3. 검수봉사", short: "검수", ic: "M5 12.5l4 4 10-10", subs: [["rule", "검수 기준"], ["need", "검수 필요 물량"], ["cal", "검수 일정"], ["result", "검수 결과 기록"], ["records", "수도회별 검수 기록"], ["ship", "택배 입출고"], ["hand", "물품 전달·반납"]] },
+    { key: "thread", label: "2. 실봉사", short: "실", ic: ICON_YARN, subs: [["rule", "실 작업 기준"], ["supply", "공급된 타래실"], ["cut", "자른 실"], ["defect", "불량실 사진 모음"], ["talk", "실봉사자 소통"]] },
+    { key: "inspect", label: "3. 검수봉사", short: "검수", ic: ICON_CROSS, subs: [["rule", "검수 기준"], ["need", "검수 필요 물량"], ["cal", "검수 일정"], ["result", "검수 결과 기록"], ["records", "수도회별 검수 기록"], ["ship", "택배 입출고"], ["hand", "물품 전달·반납"]] },
     { key: "comm", label: "4. 기타(소통)", short: "소통", ic: "M5 18.5V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8.5z", subs: [["notice", "공지"], ["opinion", "봉사자 의견 게시판"], ["mon", "수도회 소통"]] }
   ];
 
   let C = null, seq = 0, cache = {};
   const h = (...a) => C.h(...a);
-  const svg = (d, cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); if (cls) s.setAttribute("class", cls); const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); s.append(p); return s; };
+  const svg = (d, cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); if (cls) s.setAttribute("class", cls); const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); if (d.startsWith("FILL ")) { d = d.slice(5); p.setAttribute("fill", "currentColor"); p.setAttribute("stroke", "none"); } p.setAttribute("d", d); s.append(p); return s; };
 
   /* ---------- 날짜 (한국 시간) ---------- */
   const kstDay = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(d);
@@ -44,7 +56,8 @@
     const all = opts.actions ? [...cols, { label: "", cls: "vs-td-act", get: opts.actions }] : cols;
     return h("div", { class: "vs-table-wrap" }, h("table", { class: "vs-table" }, [
       h("thead", null, h("tr", null, all.map((c) => h("th", { class: c.cls || null, text: c.label })))),
-      h("tbody", null, rows.map((r) => h("tr", { class: opts.rowCls ? opts.rowCls(r) : null }, all.map((c) => {
+      // onRow: 행 전체를 누르면 상세 (키보드 Enter·Space 도)
+      h("tbody", null, rows.map((r) => h("tr", { class: [opts.rowCls ? opts.rowCls(r) : "", opts.onRow ? "vs-tr-btn" : ""].filter(Boolean).join(" ") || null, ...(opts.onRow ? { tabindex: "0", role: "button", "aria-label": opts.rowLabel ? opts.rowLabel(r) : null, onclick: () => opts.onRow(r), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); opts.onRow(r); } } } : {}) }, all.map((c) => {
         const v = c.get(r);
         return h("td", { class: c.cls || null, "data-label": c.label || null }, v == null || v === "" ? "-" : v);
       })))),
@@ -145,7 +158,7 @@
     const load = async () => {
       const d = await C.api(`/vs/${r.s.key}`);
       if (my !== seq) return;
-      cache[r.s.key] = d; C.admin = d.admin;
+      cache[r.s.key] = d; C.admin = d.admin; C.uploader = !!d.uploader;
       const top = document.querySelector(".vs-top__name"); if (top) top.textContent = `${C.user.name}님` + (d.admin ? " · 관리자" : "");
       main.replaceChildren(...[].concat(PAGES[r.s.key](d, r.sub, load)).filter(Boolean));
     };
@@ -154,15 +167,53 @@
   }
 
   /* ---------- 홈 (위에서부터): 다가오는 검수 일정 → 캘린더(교육 일정·검수 일정·택배, 날짜를 누르면 그날 것) → 검수 현황 → 택배 현황 ---------- */
+  /* ---------- 홈 맨 위 '내 프로필': 내 역할(실 / 교육·검수 / 공통)과 내가 볼 페이지 안내 (메뉴는 숨기지 않음) ---------- */
+  // 캐릭터 그림: public/vs-profile/{thread,edu,all}-{240,480}.webp (원본 '내프로필_예시이미지.pdf' 안 그림을 그대로 꺼내 줄임, 배경 투명)
+  const ROLES = {
+    thread: { tag: "실", who: "실 봉사자", must: "실, 소통", skip: "교육, 검수" },
+    edu: { tag: "교육·검수", who: "교육·검수 봉사자", must: "홈, 교육, 검수, 소통", skip: "실" },
+    all: { tag: "실·교육·검수", who: "공통 봉사자" }
+  };
+  function profileCard(d) {
+    const r = ROLES[d.me?.role] || ROLES.all, key = "vs.profileOpen";
+    let open = localStorage.getItem(key) === "1";
+    const box = h("section", { class: "card vs-card vs-prof" });
+    const draw = () => {
+      const bodyId = "vs-prof-body";
+      box.replaceChildren(
+        h("div", { class: "vs-head vs-prof__head" }, [h("h2", { class: "vs-head__title", text: open ? `내 프로필(${r.tag})` : "내 프로필" }),
+          h("button", { type: "button", class: "vs-more vs-prof__tog", "aria-expanded": String(open), "aria-controls": bodyId, text: open ? "접기" : "펼치기", onclick: () => { open = !open; localStorage.setItem(key, open ? "1" : "0"); draw(); } })]),
+        open ? h("div", { class: "vs-prof__body", id: bodyId }, [
+          h("div", { class: "vs-prof__art" }, h("img", { src: `/vs-profile/${d.me?.role in ROLES ? d.me.role : "all"}-240.webp`, srcset: `/vs-profile/${d.me?.role in ROLES ? d.me.role : "all"}-480.webp 2x`, alt: `${r.who} 캐릭터`, width: "112", height: "112" })),
+          h("p", { class: "vs-prof__who", text: `${r.who}: ${C.user.name} 님` }),
+          h("div", { class: "vs-prof__pages" }, [h("b", { text: "<내가 보는 페이지>" }),
+            r.must ? h("div", null, [h("div", { text: `봐야 해요: ${r.must}` }), h("div", { text: `안 봐도 돼요: ${r.skip}` })]) : h("div", { text: "모든 페이지를 봐야 해요" })]),
+          C.admin ? h("div", { class: "actions" }, btn("봉사자 역할 정하기", rolesDialog)) : null
+        ]) : null);
+    };
+    draw();
+    return box;
+  }
+  // 관리자 목록: 팀 봉사자마다 역할 고르기 (고르면 바로 저장)
+  async function rolesDialog() {
+    const { users } = await C.api("/vs/roles");
+    const list = h("ul", { class: "vs-roles" }, users.map((u) => {
+      const sel = h("select", { class: "input", "aria-label": `${u.name} 역할` }, Object.entries(ROLES).map(([k, v]) => h("option", { value: k, text: k === "all" ? "공통" : v.tag, selected: k === u.role ? true : null })));
+      sel.addEventListener("change", async () => { sel.disabled = true; try { await C.api(`/vs/roles/${u.id}`, { method: "PUT", body: { role: sel.value } }); C.toast(`${u.name} 님: ${sel.selectedOptions[0].textContent}`); } catch (e) { C.toast(e.message); } finally { sel.disabled = false; } });
+      return h("li", { class: "vs-roles__row" }, [h("span", { text: u.name }), sel]);
+    }));
+    C.openDialog("봉사자 역할 정하기", h("div", { class: "stack" }, [users.length ? list : empty("팀 봉사자가 없어요.")]));
+  }
   function pageHome(d, _sub, reload) {
     return [
+      profileCard(d),
       card([head("다가오는 검수 일정", h("a", { class: "vs-more", href: "#/vs/inspect/cal", text: "검수 일정 ›" })),
         upcomingShifts(d).length ? h("ul", { class: "vs-scards" }, upcomingShifts(d).slice(0, 3).map((x) => shiftCard(d, x, reload))) : empty("다가오는 검수 일정이 없어요.")]),
       calendar(d, reload, { key: "home", title: "캘린더", events: true, shifts: true, ship: true }),
       statsCard(d),
       card([head("택배 현황", h("a", { class: "vs-more", href: "#/vs/inspect/ship", text: "택배 전체 보기 ›" })),
         h("div", { class: "vs-stats" }, [h("div", { class: "vs-stat vs-stat--in" }, [h("span", { text: "들어온 택배" }), h("b", { text: num(d.ship.in) })]), h("div", { class: "vs-stat vs-stat--out" }, [h("span", { text: "나간 택배" }), h("b", { text: num(d.ship.out) })])]),
-        d.ship.recent.length ? h("ul", { class: "vs-ships" }, d.ship.recent.map(shipLine)) : empty("아직 택배 기록이 없어요.")])
+        d.ship.recent.length ? h("ul", { class: "vs-ships" }, d.ship.recent.map(shipLine(d, reload))) : empty("아직 택배 기록이 없어요.")])
     ];
   }
   // 지난 교육 기록 (예전 화면의 교육 결과·진행 봉사자·방문 사진)
@@ -172,7 +223,18 @@
     v.result ? h("p", { class: "vs-pre", text: v.result }) : null,
     v.photos.length ? h("div", { class: "vs-strip" }, v.photos.map((pid, i) => h("div", { class: "vs-strip__item" }, photoImg(`/vs/photo/visit/${pid}`, `${title} 사진 ${i + 1}`, "vs-strip__img")))) : null
   ]) : null);
-  const shipLine = (s) => h("li", { class: "vs-ship" }, [h("span", { class: "vs-ev__date", text: md(s.date) }), h("span", { class: `vs-dir vs-dir--${s.dir}`, text: s.dir === "in" ? "들어옴" : "나감" }), h("span", { class: "vs-ship__main", text: [s.party, s.contents].filter(Boolean).join(" · ") || "-" }), s.qty != null ? h("b", { class: "vs-ship__qty", text: num(s.qty) }) : null]);
+  // 택배 한 줄: 누르면 상세 창
+  const shipLine = (d, reload) => (s) => h("li", { class: "vs-ship" }, h("button", { type: "button", class: "vs-ship__btn", "aria-label": `${md(s.date)} ${s.dir === "in" ? "들어온" : "나간"} 택배 ${s.party || ""} 자세히`, onclick: () => shipModal(d, s, reload) }, [h("span", { class: "vs-ev__date", text: md(s.date) }), h("span", { class: `vs-dir vs-dir--${s.dir}`, text: s.dir === "in" ? "들어옴" : "나감" }), h("span", { class: "vs-ship__main", text: [s.party, s.contents].filter(Boolean).join(" · ") || "-" }), s.qty != null ? h("b", { class: "vs-ship__qty", text: num(s.qty) }) : null]));
+  const shipFields = (d) => [{ key: "date", label: "날짜", type: "date", value: todayK(), required: true }, { key: "dir", label: "구분", type: "select", options: [["in", "들어온 택배"], ["out", "나간 택배"]], value: "in" }, { key: "monasteryId", label: "수도회", type: "select", options: monOpts(d), value: "", hint: "수도회가 아니면 비워 두고 아래에 보낸 곳을 적어요" }, { key: "party", label: "보낸 곳 (수도회가 아닐 때)", max: 80 }, { key: "contents", label: "내용", max: 200, hint: "예: 착불로 온 완성 묵주, 미통과 묵주 반송, 실·십자가 발송" }, { key: "qty", label: "수량", type: "number" }, { key: "note", label: "비고" }];
+  const shipRow = (s) => ({ ...s, monasteryId: s.monasteryId == null ? "" : String(s.monasteryId), party: s.monasteryId == null ? s.party : "", label: s.party });
+  // 택배 상세 창 (관리자는 창 안에서 고치기·지우기)
+  function shipModal(d, s, reload) {
+    const body = h("div", { class: "stack vs-shipm" }, [
+      h("dl", { class: "vs-monm__main" }, [["날짜", `${s.date} (${WD[wday(s.date)]})`], ["구분", s.dir === "in" ? "들어온 택배" : "나간 택배"], ["수도회·보낸 곳", s.party], ["내용", s.contents], ["수량", s.qty != null ? num(s.qty) : ""], ["비고", s.note]].flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { class: k === "구분" ? `vs-dir-t vs-dir-t--${s.dir}` : null, text: v || "-" })])),
+      C.admin && d.monasteries ? h("div", { class: "actions" }, [rowActions(() => crudForm("/vs/ship", "택배", shipFields(d), shipRow(s), reload), () => askDelete("택배", `/vs/ship/${s.id}`, reload))]) : null
+    ]);
+    C.openDialog(`택배 ${md(s.date)}`, body, { tone: s.dir });
+  }
 
   /* ---------- 1. 교육 ---------- */
   function pageEdu(d, sub, reload) {
@@ -225,7 +287,8 @@
   }
   function calendar(d, reload, opts) {
     const t = todayK(), K = opts.key;
-    let month = cache[K + "Month"] || (MONTHS.includes(t.slice(0, 7)) ? t.slice(0, 7) : MONTHS[0]);
+    const MONTHS = monthsOf([...(opts.events ? d.events : []), ...(opts.shifts ? d.shifts : []), ...(opts.ship && d.ship?.all ? d.ship.all : [])].map((x) => x.date), C.admin && opts.shifts ? LAST_MONTH : "");
+    let month = cache[K + "Month"] && MONTHS.includes(cache[K + "Month"]) ? cache[K + "Month"] : MONTHS.includes(t.slice(0, 7)) ? t.slice(0, 7) : MONTHS.at(-1);
     let pick = cache[K + "Pick"] || (t.startsWith(month) ? t : "");
     const box = h("div", { class: "vs-calbox" });
     const shipsOf = (ds) => (opts.ship && d.ship?.all ? d.ship.all.filter((x) => x.date === ds) : []);
@@ -242,35 +305,40 @@
         const shipChip = sp.length ? h("span", { class: "vs-cal__ev vs-cal__ev--ship", title: `택배 들어옴 ${nIn} · 나감 ${nOut}` }, ["📦", nIn ? h("span", { class: "vs-cal__in" }, [h("span", { class: "vs-cal__w", text: " 들어옴" }), ` ${nIn}`]) : null, nIn && nOut ? h("span", { class: "vs-cal__w", text: " ·" }) : null, nOut ? h("span", { class: "vs-cal__out" }, [h("span", { class: "vs-cal__w", text: " 나감" }), ` ${nOut}`]) : null]) : null;
         const chips = [...(shipChip ? [shipChip] : []), ...shs.map((x) => h("span", { class: "vs-cal__ev vs-cal__ev--inspect" + (x.people.length >= x.need ? " is-full" : ""), title: `${chipText(x)} · 신청 ${x.people.length}/${x.need}` }, [tm(x.startTime), chipText(x)])), ...evs.map((e) => h("span", { class: `vs-cal__ev vs-cal__ev--${e.kind}`, title: e.title }, [tm(e.time), e.title]))];
         if (out) { cells.push(h("span", { class: "vs-cal__cell is-out", "aria-hidden": "true" }, h("span", { class: "vs-cal__num", text: String(dd) }))); continue; }
-        cells.push(h("button", { type: "button", class: "vs-cal__cell" + (ds === pick ? " is-on" : "") + (ds === t ? " is-today" : "") + (ds < t ? " is-past" : "") + (chips.length ? " has-ev" : ""), "aria-label": md(ds), onclick: () => { pick = ds; cache[K + "Pick"] = ds; draw(); } }, [
+        cells.push(h("button", { type: "button", "data-date": ds, class: "vs-cal__cell" + (ds === pick ? " is-on" : "") + (ds === t ? " is-today" : "") + (ds < t ? " is-past" : "") + (chips.length ? " has-ev" : ""), "aria-label": md(ds), onclick: (e) => { pick = ds; cache[K + "Pick"] = ds; draw(); const one = sp.length === 1 && e.target.closest?.(".vs-cal__ev--ship"); if (one) shipModal(d, sp[0], reload); else openDay(ds); } }, [
           h("span", { class: "vs-cal__num" + (wday(ds) === 0 ? " is-sun" : wday(ds) === 6 ? " is-sat" : ""), text: String(dd) }),
           ...chips.slice(0, 2), chips.length > 2 ? h("span", { class: "vs-cal__more", text: `+${chips.length - 2}` }) : null
         ]));
       }
-      const evs = pick ? evAll.filter((e) => e.date === pick) : [], shs = pick ? shAll.filter((x) => x.date === pick) : [];
-      // 달 칩: 12월 · 2027 · 1월 · 2월 …
+      // 달 칩: 2026 · 9월 · 10월 … · 2027 · 1월 …
       const chipsRow = h("div", { class: "vs-months", role: "tablist", "aria-label": "달 고르기" }, MONTHS.flatMap((k) => {
         const [yy, mm] = parts(k + "-01");
-        return [mm === 1 ? h("span", { class: "vs-months__year", text: String(yy) }) : null,
+        return [mm === 1 || k === MONTHS[0] ? h("span", { class: "vs-months__year", text: String(yy) }) : null,
           h("button", { type: "button", role: "tab", class: "vs-months__btn" + (k === month ? " is-on" : ""), "aria-selected": String(k === month), text: `${mm}월`, onclick: () => { month = k; cache[K + "Month"] = k; pick = t.startsWith(k) ? t : ""; cache[K + "Pick"] = pick; draw(); } })];
       }));
-      const canMake = C.admin && opts.shifts;
+      // 고른 달 칩이 보이게 가로로 넘김 (휴대폰)
+      requestAnimationFrame(() => { const on = chipsRow.querySelector(".is-on"); if (on) chipsRow.scrollLeft = on.offsetLeft - chipsRow.clientWidth / 2 + on.offsetWidth / 2; });
       box.replaceChildren(
         h("div", { class: "vs-cal__bar" }, [h("b", { class: "vs-cal__ym", text: `${y}년 ${m}월` }), chipsRow]),
         h("div", { class: "vs-cal" }, [...WD.map((w, i) => h("span", { class: "vs-cal__wd" + (i === 0 ? " is-sun" : i === 6 ? " is-sat" : ""), text: w })), ...cells]),
-        pick ? h("div", { class: "vs-cal__detail" }, [
-          h("div", { class: "vs-cal__dayhead" }, [h("b", { class: "vs-cal__day", text: md(pick) }), pick === t ? h("span", { class: "vs-badge", text: "오늘" }) : null]),
-          shs.length ? h("ul", { class: "vs-scards" }, shs.map((x) => shiftCard(d, x, draw, reload))) : opts.shifts ? h("p", { class: "vs-muted", text: "검수 일정이 없어요" }) : null,
-          evs.length ? h("ul", { class: "vs-evd" }, evs.map((e) => h("li", null, [
-            h("div", { class: "vs-evd__head" }, [kindTag(e.kind), h("b", { text: (e.time ? e.time + " " : "") + e.title }), C.admin && e.src === "vs" ? rowActions(() => eventForm(e, reload), () => askDelete("일정", `/vs/events/${e.id}`, reload)) : null]),
-            e.detail ? h("p", { class: "vs-pre", text: e.detail }) : null,
-            e.visit ? visitLines(e.visit, e.title) : null
-          ]))) : null,
-          shipsOf(pick).length ? h("ul", { class: "vs-ships vs-ships--day" }, shipsOf(pick).map(shipLine)) : null,
-          !shs.length && !evs.length && !shipsOf(pick).length && !opts.shifts ? h("p", { class: "vs-muted", text: "이날 일정이 없어요." }) : null,
-          canMake ? h("button", { type: "button", class: "btn btn--ghost vs-make", text: "일정 만들기", onclick: () => shiftForm(null, reload, pick) }) : null
-        ]) : h("p", { class: "vs-muted", text: "날짜를 누르면 그날 일정이 보여요." })
       );
+    };
+    // 그날 상세 = 창 (휴대폰은 아래에서 올라오는 창, PC는 가운데 창): 검수 일정(신청하기)·일정·지난 교육 기록·그날 택배
+    const openDay = (ds) => {
+      const evs = (opts.events ? d.events : []).filter((e) => e.date === ds), shs = (opts.shifts ? d.shifts : []).filter((x) => x.date === ds), sp = shipsOf(ds);
+      const redo = () => { draw(); openDay(ds); }; // 신청·신청 취소 뒤 칸과 그날 창을 다시 그림
+      const body = h("div", { class: "stack vs-daym" }, [
+        shs.length ? h("ul", { class: "vs-scards" }, shs.map((x) => shiftCard(d, x, redo, reload))) : opts.shifts ? h("p", { class: "vs-muted", text: "검수 일정이 없어요" }) : null,
+        evs.length ? h("ul", { class: "vs-evd" }, evs.map((e) => h("li", null, [
+          h("div", { class: "vs-evd__head" }, [kindTag(e.kind), h("b", { text: (e.time ? e.time + " " : "") + e.title }), C.admin && e.src === "vs" ? rowActions(() => eventForm(e, reload), () => askDelete("일정", `/vs/events/${e.id}`, reload)) : null]),
+          e.detail ? h("p", { class: "vs-pre", text: e.detail }) : null,
+          e.visit ? visitLines(e.visit, e.title) : null
+        ]))) : null,
+        sp.length ? h("section", { class: "stack" }, [h("b", { text: `택배 ${sp.length}건` }), h("ul", { class: "vs-ships vs-ships--day" }, sp.map(shipLine(d, reload)))]) : null,
+        !shs.length && !evs.length && !sp.length && !opts.shifts ? h("p", { class: "vs-muted", text: "이날 일정이 없어요." }) : null,
+        C.admin && opts.shifts ? h("button", { type: "button", class: "btn btn--ghost vs-make", text: "일정 만들기", onclick: () => shiftForm(null, reload, ds) }) : null
+      ]);
+      C.openDialog(`${md(ds)}${ds === t ? " · 오늘" : ""}`, body);
     };
     draw();
     const adds = C.admin ? h("span", { class: "vs-row-act" }, [opts.events ? btn("+ 일정 추가", () => eventForm(null, reload), "btn btn--primary btn--sm") : null, opts.shifts ? btn("+ 검수 일정 만들기", () => shiftForm(null, reload, pick), "btn btn--primary btn--sm") : null]) : null;
@@ -299,9 +367,10 @@
       { key: "note", label: "설명", value: a.note || "", max: 200 },
       { key: "monasteryId", label: "수도회 (고르면 수도회 퍼즐에도 보여요)", type: "select", options: albumMonOpts(d), value: a.monasteryId == null ? "" : String(a.monasteryId) }
     ], async (v) => { await C.api(`/vs/albums/${a.id}`, { method: "PUT", body: v }); C.toast("저장했어요."); reload(); });
-    return card([head("지난 교육 사진", C.admin ? btn("+ 사진 올리기", add, "btn btn--primary btn--sm") : null),
+    return card([head("지난 교육 사진", C.uploader ? btn("+ 사진 올리기", add, "btn btn--primary btn--sm vs-up") : null),
       d.albums.length ? h("div", { class: "vs-albums" }, d.albums.map((a) => h("article", { class: "vs-album" }, [
-        h("div", { class: "vs-album__head" }, [h("b", { text: md(a.date) }), a.mon ? h("span", { class: "vs-badge", text: a.mon }) : null, a.note && a.note !== a.mon.replace(/^\d+\. /, "") ? h("span", { text: a.note }) : null, C.admin ? h("span", { class: "vs-row-act" }, [btn("사진 추가", () => more(a)), btn("고치기", () => edit(a)), btn("지우기", () => askDelete("사진 묶음", `/vs/albums/${a.id}`, reload), "btn--ghost btn--sm vs-del")]) : null]),
+        h("div", { class: "vs-album__head" }, [h("b", { text: md(a.date) }), a.mon ? h("span", { class: "vs-badge", text: a.mon }) : null, a.note && a.note !== a.mon.replace(/^\d+\. /, "") ? h("span", { text: a.note }) : null, C.uploader ? h("span", { class: "vs-row-act" }, [btn("사진 추가", () => more(a), "btn btn--ghost btn--sm vs-up"), C.admin ? btn("고치기", () => edit(a)) : null, C.admin ? btn("지우기", () => askDelete("사진 묶음", `/vs/albums/${a.id}`, reload), "btn--ghost btn--sm vs-del") : null]) : null]),
+        a.by?.length ? h("p", { class: "vs-muted vs-album__by", text: `올린 사람 ${a.by.join(", ")}` }) : null,
         a.photos.length ? h("div", { class: "vs-strip" }, a.photos.map((pid, i) => h("div", { class: "vs-strip__item" }, [photoImg(`/vs/photo/album/${pid}`, `${md(a.date)} 사진 ${i + 1}`, "vs-strip__img"), C.admin ? h("button", { type: "button", class: "vs-x", "aria-label": "이 사진 지우기", text: "✕", onclick: () => askDelete("사진", `/vs/album-photos/${pid}`, reload) }) : null]))) : h("p", { class: "vs-muted", text: "사진이 없어요." })
       ]))) : empty("아직 올린 사진이 없어요.")]);
   }
@@ -394,10 +463,10 @@
       ...(m.visits || []).filter((v) => v.date <= todayK() && (v.attend != null || v.result)).map((v) => h("section", { class: "vs-visit" }, [h("b", { text: `${md(v.date)} 교육 결과` }), v.attend != null ? h("div", { text: `참석 ${num(v.attend)}명` }) : null, v.result ? h("p", { class: "vs-pre", text: v.result }) : null])),
       h("section", { class: "stack" }, [h("b", { text: `사진 ${ph.length ? ph.length + "장" : ""}` }),
         ph.length ? h("div", { class: "vs-strip" }, ph.map((p, i) => h("div", { class: "vs-strip__item" }, photoImg(p.url, `${monName(m)} 사진 ${i + 1}`, "vs-strip__img")))) : h("p", { class: "vs-muted", text: "아직 사진이 없어요." }),
-        C.admin ? btn("+ 사진 올리기", addPhotos) : null]),
+        C.uploader ? btn("+ 사진 올리기", addPhotos, "btn btn--ghost btn--sm vs-up") : null]),
       h("details", { class: "vs-monm__more" }, [h("summary", { text: "자세히" }), h("dl", { class: "vs-mon__detail" },
-        [["택배주소", m.address], ["검수 날짜", m.inspectDate ? md(m.inspectDate) : ""], ["묵주 수량", m.qty != null ? num(m.qty) : ""], ["상품", m.product], ["반송 물량", m.returnQty != null ? num(m.returnQty) : ""]].flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { class: "vs-pink", text: v || "-" })]))]),
-      C.admin ? h("div", { class: "actions" }, [btn("수도회 고치기", () => monForm(m, reload))]) : null
+        [["택배주소", m.address], ["검수 날짜", m.inspectDate ? md(m.inspectDate) : ""], ["묵주 수량", m.qty != null ? num(m.qty) : ""], ["상품", m.product], ["반송 물량", m.returnQty != null ? num(m.returnQty) : ""]].flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { class: "vs-pink", text: v || "-" })])),
+        C.admin ? h("div", { class: "actions" }, [btn("수도회 고치기", () => monForm(m, reload)), btn("수도회 지우기", () => askDelete(`'${monName(m)}'`, `/vs/monasteries/${m.id}`, reload), "btn--ghost btn--sm vs-del")]) : null]),
     ]);
     C.openDialog(monName(m), body);
   }
@@ -460,7 +529,7 @@
     return card([head("불량실 사진 모음", C.admin ? btn("+ 사진 올리기", add, "btn btn--primary btn--sm") : null),
       d.defects.length ? h("div", { class: "vs-grid" }, d.defects.map((p) => h("figure", { class: "vs-fig" }, [
         photoImg(`/vs/photo/${p.src === "vs" ? "defect" : "crit"}/${p.id}`, p.note || "불량실 사진", "vs-fig__img"),
-        h("figcaption", null, [h("b", { text: md(p.date) }), p.note ? h("span", { text: p.note }) : null, C.admin && p.src === "vs" ? btn("지우기", () => askDelete("사진", `/vs/defects/${p.id}`, reload), "btn--ghost btn--sm vs-del") : null])
+        h("figcaption", null, [h("b", { text: md(p.date) }), p.note ? h("span", { text: p.note }) : null, C.admin && p.src === "vs" ? rowActions(() => formDialog("불량실 사진 고치기", [{ key: "date", label: "날짜", type: "date", value: p.date, required: true }, { key: "note", label: "설명", value: p.note || "", max: 200 }], async (v) => { await C.api(`/vs/defects/${p.id}`, { method: "PUT", body: v }); C.toast("저장했어요."); reload(); }), () => askDelete("사진", `/vs/defects/${p.id}`, reload)) : null])
       ]))) : empty("아직 사진이 없어요.")]);
   }
 
@@ -613,11 +682,10 @@
         { actions: adminActs("/vs/inspections", "검수 기록", F, reload) })]);
   }
   function inspShip(d, reload) {
-    const F = [{ key: "date", label: "날짜", type: "date", value: todayK(), required: true }, { key: "dir", label: "구분", type: "select", options: [["in", "들어온 택배"], ["out", "나간 택배"]], value: "in" }, { key: "monasteryId", label: "수도회", type: "select", options: monOpts(d), value: "", hint: "수도회가 아니면 비워 두고 아래에 보낸 곳을 적어요" }, { key: "party", label: "보낸 곳 (수도회가 아닐 때)", max: 80 }, { key: "contents", label: "내용", max: 200, hint: "예: 착불로 온 완성 묵주, 미통과 묵주 반송, 실·십자가 발송" }, { key: "qty", label: "수량", type: "number" }, { key: "note", label: "비고" }];
-    const rows = d.ship.map((s) => ({ ...s, monasteryId: s.monasteryId == null ? "" : String(s.monasteryId), party: s.monasteryId == null ? s.party : "", label: s.party }));
-    return card([head("택배 입출고", addBtn("/vs/ship", "택배", F, reload)),
-      table([{ label: "날짜", get: (r) => md(r.date) }, { label: "구분", get: (r) => h("span", { class: `vs-dir vs-dir--${r.dir}`, text: r.dir === "in" ? "들어온 택배" : "나간 택배" }) }, { label: "수도회·보낸 곳", get: (r) => r.label }, { label: "내용", get: (r) => r.contents }, { label: "수량", cls: "vs-num", get: (r) => num(r.qty) }, { label: "비고", get: (r) => r.note }], rows,
-          { actions: adminActs("/vs/ship", "택배", F, reload), empty: "택배 기록이 없어요." })]);
+    // 행을 누르면 택배 상세 창 (고치기·지우기는 창 안에서)
+    return card([head("택배 입출고", addBtn("/vs/ship", "택배", shipFields(d), reload)),
+      table([{ label: "날짜", get: (r) => md(r.date) }, { label: "구분", get: (r) => h("span", { class: `vs-dir vs-dir--${r.dir}`, text: r.dir === "in" ? "들어온 택배" : "나간 택배" }) }, { label: "수도회·보낸 곳", get: (r) => r.party }, { label: "내용", get: (r) => r.contents }, { label: "수량", cls: "vs-num", get: (r) => num(r.qty) }, { label: "비고", get: (r) => r.note }], d.ship,
+        { onRow: (r) => shipModal(d, r, reload), rowLabel: (r) => `${md(r.date)} ${r.dir === "in" ? "들어온" : "나간"} 택배 ${r.party || ""} 자세히`, empty: "택배 기록이 없어요." })]);
   }
   function inspHand(d, reload) {
     const F = [{ key: "date", label: "날짜", type: "date", value: todayK(), required: true }, { key: "person", label: "주고받은 사람", required: true, max: 60 }, { key: "kind", label: "구분", type: "select", options: [["give", "전달"], ["return", "반납"]], value: "give" }, { key: "item", label: "물품", required: true, max: 80 }, { key: "qty", label: "수량", type: "number", required: true }, { key: "note", label: "비고" }];
@@ -634,7 +702,7 @@
     return card([head("공지", C.admin ? btn("+ 공지 올리기", add, "btn btn--primary btn--sm") : null),
       d.notices.length ? h("ul", { class: "vs-posts" }, d.notices.map((n) => h("li", { class: "vs-post" }, [
         h("details", null, [h("summary", { class: "vs-post__head" }, [h("b", { text: n.title }), h("span", { class: "vs-muted", text: md(utcToK(n.at)) })]), n.body ? h("p", { class: "vs-pre", text: n.body }) : null,
-          C.admin ? h("div", { class: "vs-row-act" }, btn("지우기", () => askDelete("공지", `/vs/notices/${n.id}`, reload), "btn--ghost btn--sm vs-del")) : null])
+          C.admin ? rowActions(() => formDialog("공지 고치기", [{ key: "title", label: "제목", value: n.title, required: true, max: 120 }, { key: "body", label: "내용", type: "textarea", rows: 6, value: n.body || "" }], async (v) => { await C.api(`/vs/notices/${n.id}`, { method: "PUT", body: v }); C.toast("저장했어요."); reload(); }), () => askDelete("공지", `/vs/notices/${n.id}`, reload)) : null])
       ]))) : empty("공지가 없어요.")]);
   }
 
