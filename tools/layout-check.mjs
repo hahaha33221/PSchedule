@@ -482,11 +482,12 @@ if (!ROLE || ROLE.startsWith("vs")) {
           if (o !== "내 프로필,다가오는 검수 일정,캘린더,검수 현황,택배 현황/true/true/true/true/true/true") note(`${label} vs 홈 구성`, w, [o]); }
         // 교육 사진 올리기: 팀 봉사자·관리자 목록은 보이고, 직원 관리자 미리보기는 안 보임
         if (path === "vs/edu/photos") { const n = await ev(`document.querySelectorAll("main .vs-up").length`); if ((n > 0) !== (role !== "admin")) note(`${label} vs 사진 올리기 단추`, w, [String(n)]); }
-        // 내 프로필: 펼치면 '내 프로필(역할)' · 캐릭터 그림 · '역할 봉사자: 이름 님' · 내가 보는 페이지, 펼친 상태 기억, 관리자 목록만 '봉사자 역할 정하기'
-        if (path === "vs") { const o = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); const q = (x) => document.querySelector(x); const was = q(".vs-prof__tog").getAttribute("aria-expanded"); if (was === "false") q(".vs-prof__tog").click(); await s(400);
-            const img = q(".vs-prof__art img"), r = [q(".vs-prof .vs-head__title").textContent, !!img && img.naturalWidth > 0, /봉사자: .+ 님$/.test(q(".vs-prof__who")?.textContent || ""), !!q(".vs-prof__pages"), localStorage.getItem("vs.profileOpen"), [...document.querySelectorAll(".vs-prof button")].some((b) => b.textContent === "봉사자 역할 정하기")];
+        // 내 프로필: 접어도 펼쳐도 '내 프로필(역할)'(접은 상태에 'null' 글자 없음) · 캐릭터 그림 · '역할 봉사자: 이름 님' · 내가 보는 페이지, 펼친 상태 기억, 관리자 목록만 '봉사자 역할 정하기'
+        if (path === "vs") { const o = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); const q = (x) => document.querySelector(x); if (q(".vs-prof__tog").getAttribute("aria-expanded") === "true") { q(".vs-prof__tog").click(); await s(200); }
+            const closed = q(".vs-prof .vs-head__title").textContent + "|" + /null|undefined/.test(q(".vs-prof").textContent); q(".vs-prof__tog").click(); await s(400);
+            const img = q(".vs-prof__art img"), r = [q(".vs-prof .vs-head__title").textContent, !!img && img.naturalWidth > 0, /봉사자: .+ 님$/.test(q(".vs-prof__who")?.textContent || ""), !!q(".vs-prof__pages"), localStorage.getItem("vs.profileOpen"), [...document.querySelectorAll(".vs-prof button")].some((b) => b.textContent === "봉사자 역할 정하기"), closed];
             return r.join("/"); })()`);
-          const want = `${role === "team" ? "내 프로필(교육·검수)" : "내 프로필(실·교육·검수)"}/true/true/true/1/${role === "leader"}`;
+          const t = role === "team" ? "내 프로필(교육·검수)" : "내 프로필(실·교육·검수)", want = `${t}/true/true/true/1/${role === "leader"}/${t}|false`; // 접은 상태에도 괄호, 'null' 글자 없음
           if (o !== want) note(`${label} vs 내 프로필`, w, [o]); }
         // 택배 입출고: 행을 누르면 상세 창(관리자는 창 안에 고치기·지우기), Enter 로도 열림
         if (path === "vs/inspect/ship") { const o = await ev(`(() => { const tr = document.querySelector(".vs-tr-btn"); tr?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); const dl = document.querySelector("dialog[open] .vs-shipm"); const r = [!!dl, dl?.textContent.includes("수량"), !!dl?.querySelector(".vs-del")]; document.querySelector("dialog[open]")?.close(); return r.join("/"); })()`);

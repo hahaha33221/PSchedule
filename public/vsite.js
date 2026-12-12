@@ -181,7 +181,7 @@
     const draw = () => {
       const bodyId = "vs-prof-body";
       box.replaceChildren(
-        h("div", { class: "vs-head vs-prof__head" }, [h("h2", { class: "vs-head__title", text: open ? `내 프로필(${r.tag})` : "내 프로필" }),
+        h("div", { class: "vs-head vs-prof__head" }, [h("h2", { class: "vs-head__title", text: `내 프로필(${r.tag})` }),
           h("button", { type: "button", class: "vs-more vs-prof__tog", "aria-expanded": String(open), "aria-controls": bodyId, text: open ? "접기" : "펼치기", onclick: () => { open = !open; localStorage.setItem(key, open ? "1" : "0"); draw(); } })]),
         open ? h("div", { class: "vs-prof__body", id: bodyId }, [
           h("div", { class: "vs-prof__art" }, h("img", { src: `/vs-profile/${d.me?.role in ROLES ? d.me.role : "all"}-240.webp`, srcset: `/vs-profile/${d.me?.role in ROLES ? d.me.role : "all"}-480.webp 2x`, alt: `${r.who} 캐릭터`, width: "112", height: "112" })),
@@ -189,7 +189,7 @@
           h("div", { class: "vs-prof__pages" }, [h("b", { text: "<내가 보는 페이지>" }),
             r.must ? h("div", null, [h("div", { text: `봐야 해요: ${r.must}` }), h("div", { text: `안 봐도 돼요: ${r.skip}` })]) : h("div", { text: "모든 페이지를 봐야 해요" })]),
           C.admin ? h("div", { class: "actions" }, btn("봉사자 역할 정하기", rolesDialog)) : null
-        ]) : null);
+        ]) : ""); // 접은 상태: replaceChildren 은 null 을 'null' 글자로 넣으므로 빈 글자
     };
     draw();
     return box;
