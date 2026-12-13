@@ -2854,3 +2854,15 @@ button.vs-piece:focus-visible path { stroke: #1864ab; stroke-width: 5; }
 .vs-roles { list-style: none; margin: 0; padding: 0; }
 .vs-roles__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line-2); }
 .vs-roles__row .input { width: auto; min-width: 120px; }
+
+/* ---------- 팀 봉사자 입력 창: 이름표 옆 안내·빨간 안내, 아이폰 사파리 ---------- */
+.field__note { margin-left: 8px; font-weight: 600; color: var(--primary); }
+.field__warn { font-size: 12.5px; font-weight: 600; color: var(--danger); }
+/* 아이폰 사파리: 날짜·시간 칸이 자기 폭을 고집해 창이 화면보다 넓어지고, 16px 보다 작은 글자 칸은 누르면 화면을 확대해 그대로 남음 */
+:is(.vs-form, .vs-resf, .vs-write, .vs-roles) { min-width: 0; max-width: 100%; }
+:is(.vs-form, .vs-resf) input:is([type="date"], [type="time"]) { -webkit-appearance: none; appearance: none; display: block; width: 100%; min-width: 0; max-width: 100%; text-align: left; line-height: 38px; }
+:is(.vs-form, .vs-resf) input::-webkit-date-and-time-value { text-align: left; }
+@media (max-width: 640px) {
+  :is(.vs-form, .vs-resf, .vs-write, .vs-roles) :is(input:not([type="checkbox"]):not([type="file"]), select, textarea) { font-size: 16px; }
+}
+.dialog__body:has(> :is(.vs-form, .vs-resf)) { overflow-x: hidden; }

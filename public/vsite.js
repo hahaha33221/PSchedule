@@ -88,7 +88,14 @@
         if (i === 0) el.setAttribute("autofocus", "");
         if (f.required) el.required = true;
         inputs[f.key] = el;
-        return f.type === "check" ? h("label", { class: "vs-check" }, [el, h("span", { text: f.label })]) : h("label", { class: "field" }, [h("span", { class: "field__label", text: f.label + (f.required ? " *" : "") }), el, f.hint ? h("span", { class: "field__hint", text: f.hint }) : null]);
+        // f.note: 이름표 옆 안내, f.over: 이 수보다 크게 적으면 칸 아래 빨간 안내(f.overMsg, 저장은 막지 않음)
+        let warn = null;
+        if (f.over != null) {
+          warn = h("span", { class: "field__warn", role: "alert", hidden: true, text: f.overMsg });
+          const chk = () => { const n = Number(el.value); warn.hidden = !(el.value !== "" && n > f.over); };
+          el.addEventListener("input", chk); chk();
+        }
+        return f.type === "check" ? h("label", { class: "vs-check" }, [el, h("span", { text: f.label })]) : h("label", { class: "field" }, [h("span", { class: "field__label" }, [f.label + (f.required ? " *" : ""), f.note ? h("span", { class: "field__note", text: f.note }) : null]), el, warn, f.hint ? h("span", { class: "field__hint", text: f.hint }) : null]);
       }),
       err,
       h("div", { class: "actions" }, [h("button", { class: "btn btn--ghost", type: "button", text: "취소", "data-close": true }), h("button", { class: "btn btn--primary", type: "submit", text: saveLabel })])
@@ -186,7 +193,7 @@
           h("div", { class: "vs-prof__art" }, h("img", { src: `/vs-profile/${d.me?.role in ROLES ? d.me.role : "all"}-240.webp`, srcset: `/vs-profile/${d.me?.role in ROLES ? d.me.role : "all"}-480.webp 2x`, alt: `${r.who} 캐릭터`, width: "112", height: "112" })),
           h("p", { class: "vs-prof__who", text: `${r.who}: ${C.user.name} 님` }),
           h("div", { class: "vs-prof__pages" }, [h("b", { text: "<내가 보는 페이지>" }),
-            r.must ? h("div", null, [h("div", { text: `봐야 해요: ${r.must}` }), h("div", { text: `안 봐도 돼요: ${r.skip}` })]) : h("div", { text: "모든 페이지를 봐야 해요" })]),
+            r.must ? h("div", null, [h("div", { text: `봐야 해요: ${r.must}` }), h("div", { text: `안 봐도 돼요: ${r.skip}` })]) : h("div", { text: "홈, 교육, 실, 검수, 소통 모든 페이지를 봐야 해요" })]),
           C.admin ? h("div", { class: "actions" }, btn("봉사자 역할 정하기", rolesDialog)) : null
         ]) : ""); // 접은 상태: replaceChildren 은 null 을 'null' 글자로 넣으므로 빈 글자
     };
@@ -248,11 +255,13 @@
     { key: "detail", label: "상세 설명", type: "textarea", value: e?.detail || "", hint: "시간, 인원, 준비물 등" }
   ], async (v) => { await C.api(e ? `/vs/events/${e.id}` : "/vs/events", { method: e ? "PUT" : "POST", body: v }); C.toast("저장했어요."); reload(); });
   // 달력 (2026년 12월 ~ 2027년 8월, 달 칩 줄). opts.events 교육·일정, opts.shifts 검수 일정(묵주 수량·필요·신청 인원, 봉사 신청 ↔ 취소, 관리자는 고른 날짜에 [일정 만들기])
-  const shiftForm = (x, reload, date) => formDialog(x ? "검수 일정 고치기" : "검수 일정 만들기", [
+  // 검수 필요 묵주 = 들어온 완제품(회수 기록 합계) − 다른 검수 일정에 잡힌 수량(결과가 있으면 실제 검수한 판매 가능+불가, 없으면 일정의 묵주 수량). 고치기 창은 그 일정 자신을 빼고 셈
+  const needQty = (d, x) => Math.max(0, (d.stats?.received || 0) - (d.shifts || []).filter((s) => !x || s.id !== x.id).reduce((n, s) => n + (s.result ? s.result.ok + s.result.bad : s.qty || 0), 0));
+  const shiftForm = (x, reload, date, d) => formDialog(x ? "검수 일정 고치기" : "검수 일정 만들기", [
     { key: "date", label: "날짜", type: "date", value: x?.date || date || todayK(), required: true },
     { key: "startTime", label: "시작 시간", type: "time", value: x?.startTime ?? "10:00" },
-    { key: "endTime", label: "끝 시간", type: "time", value: x?.endTime || "" },
-    { key: "qty", label: "묵주 수량 (개)", type: "number", value: x?.qty ?? "" },
+    { key: "endTime", label: "끝나는 시간", type: "time", value: x?.endTime || "" },
+    { key: "qty", label: "묵주 수량 (개)", type: "number", value: x?.qty ?? "", ...(d?.stats ? { note: `검수 필요 묵주: ${num(needQty(d, x))}개`, over: needQty(d, x), overMsg: "들어온 묵주 수량보다 커요" } : {}) },
     { key: "need", label: "필요 인원 (명)", type: "number", value: x?.need ?? 3, required: true },
     { key: "note", label: "메모", value: x?.note || "", max: 300 }
   ], async (v) => { await C.api(x ? `/vs/shifts/${x.id}` : "/vs/shifts", { method: x ? "PUT" : "POST", body: v }); C.toast(x ? "고쳤어요." : "검수 일정을 만들었어요."); reload(); }, x ? "저장" : "만들기");
@@ -281,7 +290,7 @@
       h("div", { class: "vs-scard__people", text: `· 필요 인원 ${x.need}명 · 신청 인원 ${x.people.length}명` + (x.people.length ? ` (${x.people.map((p) => p.name).join(", ")})` : "") }),
       x.note ? h("div", { class: "vs-muted", text: x.note }) : null,
       extra === undefined ? applyBtn(d, x, after) : extra,
-      C.admin && reload ? h("div", { class: "vs-scard__admin" }, [rowActions(() => shiftForm(x, reload), () => askDelete("검수 일정", `/vs/shifts/${x.id}`, reload))]) : null
+      C.admin && reload ? h("div", { class: "vs-scard__admin" }, [rowActions(() => shiftForm(x, reload, null, d), () => askDelete("검수 일정", `/vs/shifts/${x.id}`, reload))]) : null
     ]);
   }
   function calendar(d, reload, opts) {
@@ -335,12 +344,12 @@
         ]))) : null,
         sp.length ? h("section", { class: "stack" }, [h("b", { text: `택배 ${sp.length}건` }), h("ul", { class: "vs-ships vs-ships--day" }, sp.map(shipLine(d, reload)))]) : null,
         !shs.length && !evs.length && !sp.length && !opts.shifts ? h("p", { class: "vs-muted", text: "이날 일정이 없어요." }) : null,
-        C.admin && opts.shifts ? h("button", { type: "button", class: "btn btn--ghost vs-make", text: "일정 만들기", onclick: () => shiftForm(null, reload, ds) }) : null
+        C.admin && opts.shifts ? h("button", { type: "button", class: "btn btn--ghost vs-make", text: "일정 만들기", onclick: () => shiftForm(null, reload, ds, d) }) : null
       ]);
       C.openDialog(`${md(ds)}${ds === t ? " · 오늘" : ""}`, body);
     };
     draw();
-    const adds = C.admin ? h("span", { class: "vs-row-act" }, [opts.events ? btn("+ 일정 추가", () => eventForm(null, reload), "btn btn--primary btn--sm") : null, opts.shifts ? btn("+ 검수 일정 만들기", () => shiftForm(null, reload, pick), "btn btn--primary btn--sm") : null]) : null;
+    const adds = C.admin ? h("span", { class: "vs-row-act" }, [opts.events ? btn("+ 일정 추가", () => eventForm(null, reload), "btn btn--primary btn--sm") : null, opts.shifts ? btn("+ 검수 일정 만들기", () => shiftForm(null, reload, pick, d), "btn btn--primary btn--sm") : null]) : null;
     return card([head(opts.title, adds), box]);
   }
   function eduCal(d, reload) { return calendar(d, reload, { key: "edu", title: "교육 캘린더", events: true }); }
@@ -583,7 +592,7 @@
       const top = seg([["cal", "캘린더 보기"], ["list", "목록보기"]], view, (k) => { cache.inspView = k; draw(); });
       if (view === "cal") return box.replaceChildren(top, calendar(d, reload, { key: "insp", title: "검수 일정", shifts: true }));
       const list = upcomingShifts(d).filter((x) => who === "all" || x.people.some((p) => p.userId === C.user.id));
-      box.replaceChildren(top, card([head("다가오는 검수 일정", C.admin ? btn("+ 검수 일정 만들기", () => shiftForm(null, reload), "btn btn--primary btn--sm") : null),
+      box.replaceChildren(top, card([head("다가오는 검수 일정", C.admin ? btn("+ 검수 일정 만들기", () => shiftForm(null, reload, null, d), "btn btn--primary btn--sm") : null),
         seg([["all", "모든 일정"], ["mine", "내 일정"]], who, (k) => { cache.inspWho = k; draw(); }),
         list.length ? h("ul", { class: "vs-scards" }, list.map((x) => shiftCard(d, x, draw, reload))) : empty(who === "mine" ? "신청한 검수 일정이 없어요." : "다가오는 검수 일정이 없어요.")]));
     };

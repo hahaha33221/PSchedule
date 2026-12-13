@@ -301,7 +301,9 @@ export function createVsite(db, h) {
   // 검수 현황: 완료 = 결과의 판매 가능 + 판매 불가, 앞으로 = 결과가 없는 검수 일정의 묵주 수량 + 결과의 '검수하지 못했어요'
   const inspStats = (list) => ({
     done: list.reduce((n, x) => n + (x.result ? x.result.ok + x.result.bad : 0), 0),
-    left: list.reduce((n, x) => n + (x.result ? x.result.undone : x.qty || 0), 0)
+    left: list.reduce((n, x) => n + (x.result ? x.result.undone : x.qty || 0), 0),
+    // 들어온 완제품 묵주 = 회수(입고) 기록 team_recovery 합계. 검수 일정 창의 '검수 필요 묵주'는 화면에서 이 값 − 다른 검수 일정에 잡힌 수량
+    received: db.prepare("SELECT COALESCE(SUM(qty), 0) AS n FROM team_recovery").get().n
   });
   const rule = (k) => setting(`vs_rule_${k}`) ?? RULE_DEFAULT[k];
   const SECTIONS = {
