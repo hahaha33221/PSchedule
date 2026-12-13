@@ -1516,6 +1516,19 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XDELETE $B/vs/albums/$VAL2)" = 403
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XDELETE $B/vs/album-photos/$VPH)" = 403
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -XPOST -d '{"date":"2026-12-02"}' $B/vs/albums)" = 403
+          # 겸용(부서·팀) 봉사자: 팀으로 들어오면 사진을 올림, 부서로 들어오면 팀 봉사자 화면을 못 씀
+          VBP=$(curl -fs -H "$H" -XPOST -d '{"login":"vsboth","name":"새화면겸용","role":"volunteer","volKinds":["dept","team"]}' $B/admin/users | node -pe 'JSON.parse(require("fs").readFileSync(0)).password')
+          VBT=$(curl -fs -XPOST -H 'content-type: application/json' -d "{\"login\":\"vsboth\",\"password\":\"$VBP\",\"as\":\"team\"}" $B/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
+          VBD=$(curl -fs -XPOST -H 'content-type: application/json' -d "{\"login\":\"vsboth\",\"password\":\"$VBP\",\"as\":\"volunteer\"}" $B/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
+          curl -fs -H "$(bearer "$VBT")" $B/vs/edu | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(d.admin||!d.uploader)process.exit(1)'
+          VAL3=$(curl -fs -H "$(bearer "$VBT")" -XPOST -d '{"date":"2026-12-03","note":"겸용이 올림"}' $B/vs/albums | node -pe 'JSON.parse(require("fs").readFileSync(0)).id')
+          curl -fs -H "$(bearer "$VBT")" -XPOST -d "{\"data\":\"$PNG\"}" $B/vs/albums/$VAL3/photos | grep -q '"id"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$VBD")" $B/vs/edu)" = 403
+          # 사진을 못 올려 남은 빈 묶음: 만든 사람은 지울 수 있음, 남의 빈 묶음·사진 있는 묶음은 못 지움
+          VAL4=$(curl -fs -H "$(bearer "$VBT")" -XPOST -d '{"date":"2026-12-03"}' $B/vs/albums | node -pe 'JSON.parse(require("fs").readFileSync(0)).id')
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XDELETE $B/vs/albums/$VAL4)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$VBT")" -XDELETE $B/vs/albums/$VAL3)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$VBT")" -XDELETE $B/vs/albums/$VAL4)" = 204
 
       - name: 배포 설정 검사
         run: |

@@ -99,6 +99,15 @@
   // 사진: 다른 화면과 같이 긴 변 900px·JPEG 46KB 안쪽으로 줄여 올림 (운영 nginx 가 64KB 넘는 요청을 413 으로 막음, deploy/nginx-site.conf)
   // HEIC 를 못 여는 브라우저(PC 크롬 등)는 JPG 로 올려 달라는 안내가 나옴
   const shrink800 = async (file) => C.blobToBase64(await C.shrinkImage(file));
+  // 새 사진 묶음 + 사진: 사진을 먼저 다 줄여 본 뒤(못 여는 사진이면 묶음을 만들지 않음) 묶음을 만들고 올림.
+  // 첫 사진부터 못 올리면 방금 만든 빈 묶음을 지움 (만든 사람은 자기 빈 묶음을 지울 수 있음)
+  async function newAlbum(body, files) {
+    const data = []; for (const f of files.slice(0, 20)) data.push(await shrink800(f));
+    const { id } = await C.api("/vs/albums", { method: "POST", body });
+    let n = 0;
+    try { for (const x of data) { await C.api(`/vs/albums/${id}/photos`, { method: "POST", body: { data: x } }); n++; } }
+    catch (e) { if (!n) await C.api(`/vs/albums/${id}`, { method: "DELETE" }).catch(() => {}); throw n ? new Error(`${n}장만 올렸어요. ${e.message}`) : e; }
+  }
   function photoImg(url, alt, cls) {
     const img = h("img", { class: cls || "vs-photo", alt, loading: "lazy" });
     C.authPhotoSrc(url).then((u) => { if (u) img.src = u; });
@@ -344,12 +353,13 @@
       { key: "files", label: "사진", type: "file", multiple: true, hint: "여러 장 고를 수 있어요. 가로 800px로 줄여 올려요." }
     ], async (v) => {
       if (!v.files.length) throw new Error("사진을 골라 주세요.");
-      const { id } = await C.api("/vs/albums", { method: "POST", body: { date: v.date, note: v.note, monasteryId: v.monasteryId } });
-      for (const f of v.files.slice(0, 20)) await C.api(`/vs/albums/${id}/photos`, { method: "POST", body: { data: await shrink800(f) } });
+      await newAlbum({ date: v.date, note: v.note, monasteryId: v.monasteryId }, v.files);
       C.toast("올렸어요."); reload();
     }, "올리기");
     const more = (a) => formDialog("사진 더 올리기", [{ key: "files", label: "사진", type: "file", multiple: true }], async (v) => {
-      for (const f of v.files) await C.api(`/vs/albums/${a.id}/photos`, { method: "POST", body: { data: await shrink800(f) } });
+      if (!v.files.length) throw new Error("사진을 골라 주세요.");
+      const data = []; for (const f of v.files.slice(0, 20)) data.push(await shrink800(f)); // 먼저 다 줄여 보고 올림
+      for (const x of data) await C.api(`/vs/albums/${a.id}/photos`, { method: "POST", body: { data: x } });
       C.toast("올렸어요."); reload();
     }, "올리기");
     const edit = (a) => formDialog("사진 묶음 고치기", [
@@ -441,8 +451,7 @@
       { key: "files", label: "사진", type: "file", multiple: true }
     ], async (v) => {
       if (!v.files.length) throw new Error("사진을 골라 주세요.");
-      const { id } = await C.api("/vs/albums", { method: "POST", body: { date: v.date, note: m.name, monasteryId: m.id } });
-      for (const f of v.files.slice(0, 20)) await C.api(`/vs/albums/${id}/photos`, { method: "POST", body: { data: await shrink800(f) } });
+      await newAlbum({ date: v.date, note: m.name, monasteryId: m.id }, v.files);
       C.toast("올렸어요. 지난 교육 사진에도 같이 보여요."); reload();
     }, "올리기");
     const body = h("div", { class: "stack vs-monm" }, [

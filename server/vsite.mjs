@@ -594,7 +594,8 @@ export function createVsite(db, h) {
       return send(res, 200, { ok: true });
     }
     if ((m = path.match(/^\/api\/vs\/albums\/(\d+)$/)) && method === "DELETE") {
-      need();
+      // 관리자 목록 또는 (사진을 못 올려 남은) 자기 빈 묶음
+      if (!admin && !db.prepare("SELECT 1 FROM vs_albums a WHERE a.id = ? AND a.created_by = ? AND NOT EXISTS (SELECT 1 FROM vs_album_photos p WHERE p.album_id = a.id)").get(Number(m[1]), user.id)) need();
       if (!db.prepare("DELETE FROM vs_albums WHERE id = ?").run(Number(m[1])).changes) throw missing("사진 묶음");
       return send(res, 204);
     }
