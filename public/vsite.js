@@ -95,6 +95,8 @@
           const chk = () => { const n = Number(el.value); warn.hidden = !(el.value !== "" && n > f.over); };
           el.addEventListener("input", chk); chk();
         }
+        // f.mons: 수도회 고르기 = [일정별 | 가나다순] + 이름 찾기 (app.js monPicker)
+        if (f.mons && C.monPicker) { el.setAttribute("aria-label", f.label); return h("div", { class: "field" }, [h("span", { class: "field__label", text: f.label }), C.monPicker(el, f.mons), f.hint ? h("span", { class: "field__hint", text: f.hint }) : null]); }
         return f.type === "check" ? h("label", { class: "vs-check" }, [el, h("span", { text: f.label })]) : h("label", { class: "field" }, [h("span", { class: "field__label" }, [f.label + (f.required ? " *" : ""), f.note ? h("span", { class: "field__note", text: f.note }) : null]), el, warn, f.hint ? h("span", { class: "field__hint", text: f.hint }) : null]);
       }),
       err,
@@ -231,7 +233,7 @@
   ]) : null);
   // 택배 한 줄: 누르면 상세 창
   const shipLine = (d, reload) => (s) => h("li", { class: "vs-ship" }, h("button", { type: "button", class: "vs-ship__btn", "aria-label": `${md(s.date)} ${s.dir === "in" ? "들어온" : "나간"} 택배 ${s.party || ""} 자세히`, onclick: () => shipModal(d, s, reload) }, [h("span", { class: "vs-ev__date", text: md(s.date) }), h("span", { class: `vs-dir vs-dir--${s.dir}`, text: s.dir === "in" ? "들어옴" : "나감" }), h("span", { class: "vs-ship__main", text: [s.party, s.contents].filter(Boolean).join(" · ") || "-" }), s.qty != null ? h("b", { class: "vs-ship__qty", text: num(s.qty) }) : null]));
-  const shipFields = (d) => [{ key: "date", label: "날짜", type: "date", value: todayK(), required: true }, { key: "dir", label: "구분", type: "select", options: [["in", "들어온 택배"], ["out", "나간 택배"]], value: "in" }, { key: "monasteryId", label: "수도회", type: "select", options: monOpts(d), value: "", hint: "수도회가 아니면 비워 두고 아래에 보낸 곳을 적어요" }, { key: "party", label: "보낸 곳 (수도회가 아닐 때)", max: 80 }, { key: "contents", label: "내용", max: 200, hint: "예: 착불로 온 완성 묵주, 미통과 묵주 반송, 실·십자가 발송" }, { key: "qty", label: "수량", type: "number" }, { key: "note", label: "비고" }];
+  const shipFields = (d) => [{ key: "date", label: "날짜", type: "date", value: todayK(), required: true }, { key: "dir", label: "구분", type: "select", options: [["in", "들어온 택배"], ["out", "나간 택배"]], value: "in" }, { key: "monasteryId", label: "수도회", type: "select", options: monOpts(d), mons: d.monasteries, value: "", hint: "수도회가 아니면 비워 두고 아래에 보낸 곳을 적어요" }, { key: "party", label: "보낸 곳 (수도회가 아닐 때)", max: 80 }, { key: "contents", label: "내용", max: 200, hint: "예: 착불로 온 완성 묵주, 미통과 묵주 반송, 실·십자가 발송" }, { key: "qty", label: "수량", type: "number" }, { key: "note", label: "비고" }];
   const shipRow = (s) => ({ ...s, monasteryId: s.monasteryId == null ? "" : String(s.monasteryId), party: s.monasteryId == null ? s.party : "", label: s.party });
   // 택배 상세 창 (관리자는 창 안에서 고치기·지우기)
   function shipModal(d, s, reload) {

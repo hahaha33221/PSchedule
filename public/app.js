@@ -8410,6 +8410,39 @@
   const opsLine = (t) => (t ? h("span", { class: "vm-card__parts small", text: t }) : null);
   const opsTags = (...tags) => { const t = tags.filter(Boolean); return t.length ? h("span", { class: "vm-card__tags" }, t) : null; };
   const opsTag = (t, cls) => h("span", { class: `vm-tag ${cls || ""}`, text: t });
+  // 수도회 고르기(택배 기록): 선택 칸 위에 [일정별 | 가나다순] + 이름 찾기. 선택 칸(sel)은 그대로 값을 가짐, 고른 순서는 기기에 기억(ps.monPick)
+  // 일정별 = 퍼즐과 같은 교육일 순서(교육일 → 그날 가장 이른 시작 시간 → 번호 → id, 교육일 없으면 뒤), 가나다순 = 이름순
+  // mons: [{ id, no, name, eduDate, eduTime }]
+  function monPicker(sel, mons) {
+    const first = sel.options[0] && sel.options[0].value === "" ? sel.options[0].text : null;
+    sel.setAttribute("aria-label", sel.getAttribute("aria-label") || "수도회");
+    const label = (m) => (m.no ? `${m.no}. ${m.name}` : m.name);
+    const key = (m) => [m.eduDate || "9999-99-99", m.eduTime || "99:99", m.no ?? Infinity, m.id];
+    const byDate = (a, b) => { const x = key(a), y = key(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; return 0; };
+    const norm = (s) => String(s || "").normalize("NFC").replace(/\s+/g, "").toLowerCase();
+    const md = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? `${Number(d.slice(5, 7))}/${Number(d.slice(8))}` : "");
+    let sort = store.get("ps.monPick", "name") === "date" ? "date" : "name";
+    const q = h("input", { class: "input mon-pick__q", type: "search", placeholder: "수도회 이름 찾기", "aria-label": "수도회 이름 찾기", enterkeyhint: "search" });
+    const count = h("span", { class: "mon-pick__n muted small", "aria-live": "polite" });
+    const segs = [["date", "일정별"], ["name", "가나다순"]].map(([k, t]) => h("button", { type: "button", class: "mon-pick__btn", "data-k": k, text: t, onclick: () => { sort = k; store.set("ps.monPick", k); fill(); } }));
+    const fill = () => {
+      const cur = sel.value, w = norm(q.value);
+      for (const b of segs) { const on = b.dataset.k === sort; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on)); }
+      const list = [...mons].sort(sort === "date" ? byDate : (a, b) => a.name.localeCompare(b.name, "ko") || a.id - b.id);
+      const hit = w ? list.filter((m) => norm(m.name).includes(w) || String(m.no ?? "") === w) : list;
+      // 고른 수도회는 찾기에 안 걸려도 남겨 둠 (값이 사라지지 않게)
+      const keep = cur && !hit.some((m) => String(m.id) === cur) ? list.filter((m) => String(m.id) === cur) : [];
+      sel.replaceChildren(...[first != null ? h("option", { value: "", text: first }) : null, ...keep, ...hit].filter(Boolean).map((m) => (m.tagName ? m : h("option", { value: String(m.id), text: sort === "date" && md(m.eduDate) ? `${label(m)} · ${md(m.eduDate)}` : label(m) }))));
+      sel.value = cur;
+      // 찾은 것이 하나면 바로 고름
+      if (w && hit.length === 1 && !cur) { sel.value = String(hit[0].id); sel.dispatchEvent(new Event("change")); }
+      count.textContent = w ? (hit.length ? `${hit.length}곳 찾음` : "찾는 수도회가 없어요") : "";
+    };
+    q.addEventListener("input", fill);
+    q.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+    fill();
+    return h("div", { class: "mon-pick" }, [h("div", { class: "mon-pick__bar" }, [h("div", { class: "mon-pick__seg", role: "group", "aria-label": "수도회 목록 순서" }, segs), q]), count, sel]);
+  }
   const opsSel = (pairs, value, first) => { const s = h("select", {}, [first != null ? h("option", { value: "", text: first }) : null, ...pairs.map(([v, t]) => h("option", { value: String(v), text: t }))].filter(Boolean)); s.value = value == null ? "" : String(value); return s; };
   const opsSeg = (pairs, cur, pick) => h("div", { class: "vm-seg", role: "tablist" }, pairs.map(([k, t]) => h("button", { type: "button", role: "tab", "aria-selected": String(k === cur), text: t, onclick: () => pick(k) })));
   const opsAddBtn = (label, onclick) => h("button", { class: "btn btn--primary vm-add vm-add--in", type: "button", onclick }, [icon("plus"), label]);
@@ -8863,7 +8896,7 @@
       const party = opsSel(Object.entries(SHIP_PARTY), s?.partyType || "monastery");
       const mon = opsSel(mons.map((x) => [x.id, x.name]), s?.monasteryId, "수도회 고르기");
       const pname = h("input", { value: s?.partyName || "", maxlength: "80", placeholder: "보내는·받는 사람 이름" });
-      const monF = field("수도회", mon), nameF = field(inbound ? "보낸 사람" : "받는 사람", pname);
+      const monF = field("수도회", monPicker(mon, mons)), nameF = field(inbound ? "보낸 사람" : "받는 사람", pname);
       // 종류: 새 택배는 상대에 맞춰 먼저 골라 두고, 사람이 고르면 그대로
       const kind = opsSel(Object.entries(SHIP_KIND[dir]).map(([k, v]) => [k, v[0]]), s ? s.kind : "", s && !s.kind ? "종류 미정" : "종류 고르기");
       const kindHint = h("small", { class: "muted" });
@@ -9916,7 +9949,7 @@
       volunteerTheme(true, true); closeDialog(); closePop(); layout.main = null; // 새 화면 = 팀 봉사자 파트: 초록 테마
       // 부서·팀 권한이 둘 다 있는 계정: 새 화면에서 부서 화면으로 바꾸기
       const toDept = state.user.role === "volunteer" && (state.user.volKinds || []).includes("dept") ? async () => { const r = await api("/vol-mode", { method: "POST", body: { mode: "dept" } }); state.user = r.user; state.volMenu = null; location.hash = "#/vhome"; render(); } : null;
-      return window.VSite.render({ h, api, toast, openDialog, closeDialog, confirmDialog, logout, toDept, user: state.user, decodeImage, shrinkImage, blobToBase64, authPhotoSrc, staffLink: state.user.role !== "volunteer" });
+      return window.VSite.render({ h, api, toast, openDialog, closeDialog, confirmDialog, logout, toDept, user: state.user, decodeImage, shrinkImage, blobToBase64, authPhotoSrc, monPicker, staffLink: state.user.role !== "volunteer" });
     }
     if (state.user.role === "volunteer" || state.volPreview) { closeDialog(); closePop(); return renderVolunteer(); }
     if (state.opsPerms === undefined) { state.opsPerms = null; quiet(loadOpsPerms()); } // 직원 메뉴 '수도회·물류' 를 보일지

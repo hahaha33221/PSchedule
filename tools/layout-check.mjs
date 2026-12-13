@@ -499,6 +499,20 @@ if (!ROLE || ROLE.startsWith("vs")) {
         // 택배 입출고: 행을 누르면 상세 창(관리자는 창 안에 고치기·지우기), Enter 로도 열림
         if (path === "vs/inspect/ship") { const o = await ev(`(() => { const tr = document.querySelector(".vs-tr-btn"); tr?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); const dl = document.querySelector("dialog[open] .vs-shipm"); const r = [!!dl, dl?.textContent.includes("수량"), !!dl?.querySelector(".vs-del")]; document.querySelector("dialog[open]")?.close(); return r.join("/"); })()`);
           if (o !== `true/true/${role === "leader"}`) note(`${label} vs 택배 상세 창`, w, [o]); }
+        // 택배 추가 창의 수도회 고르기: [일정별 | 가나다순] + 이름 찾기 (가나다순 정렬, 일정별은 교육일 있는 것 먼저, 찾기, 휴대폰 16px, 고른 순서 기억)
+        if (path === "vs/inspect/ship" && role === "leader") { const o = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms));
+            [...document.querySelectorAll("main button")].find((b) => b.textContent.trim() === "+ 택배 추가")?.click(); await s(300);
+            const d = document.querySelector("dialog[open]"), p = d?.querySelector(".mon-pick"); if (!p) { d?.close(); return "고르기 없음"; }
+            const sel = p.querySelector("select"), q = p.querySelector(".mon-pick__q"), btn = (t) => [...p.querySelectorAll(".mon-pick__btn")].find((b) => b.textContent === t);
+            btn("가나다순").click(); const names = [...sel.options].slice(1).map((o) => o.text.replace(/^\\d+\\. /, ""));
+            const abc = names.length > 1 && [...names].sort((a, b) => a.localeCompare(b, "ko")).join() === names.join();
+            btn("일정별").click(); const dated = [...sel.options].slice(1).map((o) => / · \\d+\\/\\d+$/.test(o.text)), order = dated.indexOf(false) === -1 || dated.lastIndexOf(true) < dated.indexOf(false);
+            const kept = localStorage.getItem("ps.monPick");
+            q.value = names[0]; q.dispatchEvent(new Event("input")); const hit = sel.options.length >= 2 && [...sel.options].slice(1).every((o) => o.text.includes(names[0]));
+            const fs = parseFloat(getComputedStyle(q).fontSize), on = btn("일정별").getAttribute("aria-pressed");
+            q.value = ""; q.dispatchEvent(new Event("input")); sel.value = ""; btn("가나다순").click(); d.close();
+            return [abc, order, kept, hit, on, ${w} < 640 ? fs >= 16 : true].join("/"); })()`);
+          if (o !== "true/true/date/true/true/true") note(`${label} vs 택배 수도회 고르기`, w, [o]); }
         // 기준 상자는 실·검수의 첫 탭(기준)에만
         { const rb = await ev(`document.querySelectorAll(".vs-rule, .vs-crit").length`); const want = /^vs\/(thread|inspect)\/rule$/.test(path) ? 1 : 0; if (rb !== want) bad.push(`기준 상자 ${rb}개`); }
         await sleep(120);

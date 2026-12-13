@@ -804,6 +804,8 @@ jobs:
           MID=$(curl -fs -H "$TH" $B/team/orgs | node -pe 'JSON.parse(require("fs").readFileSync(0)).orgs.find(o=>o.id==='$TO').monasteryId')
           test -n "$MID" && test "$MID" != "null"
           curl -fs -H "$TH" $B/ops/monasteries | JQ 'const m=d.monasteries.find(x=>x.id=='$MID');if(!m||m.phone!=="연락처 칸"||m.visits<1)process.exit(1)'
+          # 택배 수도회 고르기 '일정별' 순서: 교육일(없으면 첫 교육 일정)과 그날 가장 이른 시작 시간
+          curl -fs -H "$TH" $B/ops/monasteries | JQ 'if(!d.monasteries.every(m=>/^(\d{4}-\d{2}-\d{2})?$/.test(m.eduDate)&&/^(\d{2}:\d{2})?$/.test(m.eduTime))||!d.monasteries.find(x=>x.id=='$MID').eduDate)process.exit(1)'
           curl -fs -H "$VH" $B/ops/monasteries | JQ 'if(d.monasteries.find(x=>x.id=='$MID').phone!=="")process.exit(1)'
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$TH" -XPATCH -d '{"phone":"x"}' $B/ops/monasteries/$MID)" = 403
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$TH" -XPATCH -d '{"status":"issue"}' $B/ops/monasteries/$MID)" = 400
@@ -1438,6 +1440,7 @@ jobs:
           curl -fs -H "$(bearer "$TT")" -XPOST $B/vs/shifts/$VSH/apply | grep -q '"on":true'
           curl -fs -H "$(bearer "$TT")" $B/vs/home | node -e 'const d=JSON.parse(require("fs").readFileSync(0));const x=d.shifts.find(s=>s.id=='$VSH');if(!x||x.people.length!==1||x.people[0].name!=="새화면팀"||"attend" in d)process.exit(1)'
           curl -fs -H "$(bearer "$TT")" $B/vs/inspect | grep -q '"shifts":\[{'
+          curl -fs -H "$(bearer "$TT")" $B/vs/inspect | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(!d.monasteries.length||!d.monasteries.every(m=>"eduDate" in m&&"eduTime" in m&&"no" in m))process.exit(1)'
           curl -fs -H "$(bearer "$TT")" -XPOST $B/vs/shifts/$VSH/apply | grep -q '"on":false'
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -XPOST $B/vs/shifts/$VSH/apply)" = 403
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPOST -d '{"date":"2030-12-15","need":0}' $B/vs/shifts)" = 400

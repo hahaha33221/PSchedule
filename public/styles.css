@@ -2866,3 +2866,14 @@ button.vs-piece:focus-visible path { stroke: #1864ab; stroke-width: 5; }
   :is(.vs-form, .vs-resf, .vs-write, .vs-roles) :is(input:not([type="checkbox"]):not([type="file"]), select, textarea) { font-size: 16px; }
 }
 .dialog__body:has(> :is(.vs-form, .vs-resf)) { overflow-x: hidden; }
+
+/* 수도회 고르기(택배 기록): [일정별 | 가나다순] + 이름 찾기, 아래 선택 칸 */
+.mon-pick { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mon-pick__bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.mon-pick__seg { display: inline-flex; flex: none; gap: 3px; padding: 3px; border-radius: 10px; background: var(--surface-2); }
+.mon-pick__btn { min-height: 34px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-weight: 700; font-size: 13.5px; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+.mon-pick__btn.is-on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.mon-pick__q { flex: 1 1 140px; width: auto; min-width: 0; }
+.mon-pick__n:empty { display: none; }
+/* 아이폰 사파리: 16px 보다 작은 칸은 누르면 화면이 커짐 */
+@media (max-width: 640px) { .mon-pick__q { font-size: 16px; } }

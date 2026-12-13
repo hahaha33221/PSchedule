@@ -235,6 +235,12 @@ export function createVsite(db, h) {
     eduDate: m.edu_date || m.first_edu || "", address: m.address || "", inspectDate: m.inspect_date || "", volunteers: m.volunteers || "",
     qty: m.rosary_qty ?? m.sched_qty ?? null, product: m.product || "", returnQty: m.return_qty ?? null
   });
+  // 택배·검수 기록의 수도회 고르기: '일정별' 순서용 교육일 + 그날 가장 이른 시작 시간 (퍼즐과 같은 기준)
+  const monPick = () => {
+    const t = new Map();
+    for (const x of db.prepare("SELECT monastery_id, date, min(start_time) AS t FROM vol_schedules WHERE monastery_id IS NOT NULL AND table_only = 0 AND start_time <> '' GROUP BY monastery_id, date").all()) t.set(`${x.monastery_id} ${x.date}`, x.t);
+    return monRows().map((m) => { const eduDate = m.edu_date || m.first_edu || ""; return { id: m.id, no: m.no ?? null, name: m.name, eduDate, eduTime: t.get(`${m.id} ${eduDate}`) || "" }; });
+  };
   // 지난 교육 (예전 화면의 기록을 그대로 읽음, 옮기지 않음): 수도회 교육 일정 vol_schedules + 결과 team_org_info(상태·참석·결과 메모·담당 봉사자, 연락처 칸은 읽지 않음)
   // + 진행 봉사자 vol_edu_helpers → vol_roster(부르는 이름) + 방문 사진 visit_photos, 수도회 대표 사진 monastery_covers
   const visitInfo = () => {
@@ -310,7 +316,7 @@ export function createVsite(db, h) {
     home: (u, admin) => {
       const ship = shipRows();
       const sh = shifts();
-      return { events: events(), shifts: sh, stats: inspStats(sh), ship: { in: ship.filter((s) => s.dir === "in").length, out: ship.filter((s) => s.dir === "out").length, recent: ship.slice(0, 6), all: ship }, monasteries: monRows().map((m) => ({ id: m.id, no: m.no ?? null, name: m.name })) };
+      return { events: events(), shifts: sh, stats: inspStats(sh), ship: { in: ship.filter((s) => s.dir === "in").length, out: ship.filter((s) => s.dir === "out").length, recent: ship.slice(0, 6), all: ship }, monasteries: monPick() };
     },
     edu: () => {
       const { by, covers } = monVisits();
@@ -325,7 +331,7 @@ export function createVsite(db, h) {
     inspect: () => ({
       rule: rule("inspect"), ...(() => { const sh = shifts(); return { shifts: sh, stats: inspStats(sh) }; })(),
       rulePhotos: db.prepare("SELECT id, item FROM vs_rule_photos WHERE kind = 'inspect' ORDER BY id").all(),
-      monasteries: monRows().map((m) => ({ id: m.id, no: m.no ?? null, name: m.name })),
+      monasteries: monPick(),
       records: db.prepare("SELECT i.id, i.date, i.monastery_id AS monasteryId, m.name AS mon, m.no AS mon_no, i.recv, i.pass, i.fail, i.note FROM vs_inspections i LEFT JOIN monasteries m ON m.id = i.monastery_id ORDER BY i.date DESC, i.id DESC").all()
         .map(({ mon_no, ...r }) => ({ ...r, mon: monLabel(mon_no, r.mon) })),
       ship: shipRows(),

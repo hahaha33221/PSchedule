@@ -2469,10 +2469,17 @@ function monasteriesOut(r) {
       (SELECT coalesce(sum(s.qty), 0) FROM vol_schedules s WHERE s.monastery_id = m.id AND s.sum_note = '') AS req_qty,
       (SELECT coalesce(sum(x.qty), 0) FROM team_recovery x JOIN vol_schedules s ON s.id = x.schedule_id WHERE s.monastery_id = m.id) AS recovered_qty,
       (SELECT coalesce(sum(i.checked_qty), 0) FROM inspections i JOIN vol_schedules s ON s.id = i.schedule_id WHERE s.monastery_id = m.id) AS checked_qty,
-      (SELECT c.created_at FROM monastery_covers c WHERE c.monastery_id = m.id) AS cover_at
+      (SELECT c.created_at FROM monastery_covers c WHERE c.monastery_id = m.id) AS cover_at,
+      (SELECT min(s.date) FROM vol_schedules s WHERE s.monastery_id = m.id AND s.date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]') AS first_edu_any
     FROM monasteries m ORDER BY m.name`).all(today(), today());
   return rows.map((m) => ({ id: m.id, no: m.no, name: m.name, shortName: m.short_name, contactName: m.contact_name, phone: r.team ? m.phone : "", address: m.address, status: m.status, issueNote: m.issue_note, note: m.note,
-    visits: m.visits, deletable: !m.visits && !m.other_links, eduDone: m.edu_done_n, reqQty: m.req_qty, recoveredQty: m.recovered_qty, checkedQty: m.checked_qty, nextEdu: m.next_edu || "", lastEdu: m.last_edu || "", addedBy: m.created_by ? m.added_by || "(지운 계정)" : "", addedAt: m.created_by ? m.created_at : "", updatedAt: m.updated_at, coverAt: m.cover_at || "" }));
+    visits: m.visits, deletable: !m.visits && !m.other_links, eduDone: m.edu_done_n, reqQty: m.req_qty, recoveredQty: m.recovered_qty, checkedQty: m.checked_qty, nextEdu: m.next_edu || "", lastEdu: m.last_edu || "", addedBy: m.created_by ? m.added_by || "(지운 계정)" : "", addedAt: m.created_by ? m.created_at : "", updatedAt: m.updated_at, coverAt: m.cover_at || "", ...monEduOrder(m) }));
+}
+// 택배 수도회 고르기 '일정별' 순서: 교육일(수도회 교육일, 없으면 첫 교육 일정) + 그날 가장 이른 시작 시간 (봉사자 퍼즐과 같은 기준)
+function monEduOrder(m) {
+  const eduDate = m.edu_date || m.first_edu_any || "";
+  const t = eduDate ? db.prepare("SELECT min(start_time) AS t FROM vol_schedules WHERE monastery_id = ? AND date = ? AND table_only = 0 AND start_time <> ''").get(m.id, eduDate)?.t : "";
+  return { eduDate, eduTime: t || "" };
 }
 // 수도회 고정 번호 [id, 번호, 이름]: 화면에서 이름 앞에 '12. '을 붙임 (/api/me 에 실어 보냄)
 const monNosOut = () => db.prepare("SELECT id, no, name FROM monasteries WHERE no IS NOT NULL ORDER BY no").all().map((m) => [m.id, m.no, m.name]);
