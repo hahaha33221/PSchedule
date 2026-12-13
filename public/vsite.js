@@ -317,7 +317,7 @@
     return h("li", { class: "vs-scard" }, [
       h("div", { class: "vs-scard__head" }, [h("b", { class: "vs-scard__date", text: `${x.date} (${WD[wday(x.date)]})${x.startTime ? " " + x.startTime + (x.endTime ? `~${x.endTime}` : "") : ""}` }), h("span", { class: "vs-badge", text: slotOf(x) })]),
       x.qty != null ? h("div", { class: "vs-scard__qty", text: `묵주 ${num(x.qty)}개` }) : null,
-      h("div", { class: "vs-scard__people", text: `· 필요 인원 ${x.need}명 · 신청 인원 ${x.people.length}명` + (x.people.length ? ` (${x.people.map((p) => p.name).join(", ")})` : "") }),
+      h("div", { class: "vs-scard__people", text: `· 신청 인원 ${x.people.length}명` + (x.people.length ? ` (${x.people.map((p) => p.name).join(", ")})` : "") }),
       x.note ? h("div", { class: "vs-muted", text: x.note }) : null,
       extra === undefined ? applyBtn(d, x, after) : extra,
       C.admin && reload ? h("div", { class: "vs-scard__admin" }, [rowActions(() => shiftForm(x, reload, null, d), () => askDelete("검수 일정", `/vs/shifts/${x.id}`, reload))]) : null

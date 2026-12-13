@@ -627,7 +627,7 @@ if (!ROLE || ROLE.startsWith("vs")) {
       const before = cnt(), b0 = go()?.textContent; go()?.click(); await s(700);
       const mid = cnt(), b1 = go()?.textContent; go()?.click(); await s(300); const ok = [...document.querySelectorAll("dialog[open] button")].find((b) => b.textContent.trim() === "신청 취소"); ok?.click(); await s(700);
       return [before, b0, mid, b1, !!ok, cnt(), go()?.textContent].join("/"); })()`);
-    if (r1 !== "· 필요 인원 3명 · 신청 인원 0명/신청하기/· 필요 인원 3명 · 신청 인원 1명 (팀봉사자시험)/신청완료/true/· 필요 인원 3명 · 신청 인원 0명/신청하기") note("vs 검수 봉사 신청", 360, [r1]);
+    if (r1 !== "· 신청 인원 0명/신청하기/· 신청 인원 1명 (팀봉사자시험)/신청완료/true/· 신청 인원 0명/신청하기") note("vs 검수 봉사 신청", 360, [r1]);
   }
 }
 
