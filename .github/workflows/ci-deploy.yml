@@ -1496,13 +1496,14 @@ jobs:
           VDEL /vs/ship/$VS2
           VDEL /vs/monasteries/$VM2
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" -XDELETE $B/vs/monasteries/$VMON)" = 403
-          # 내 프로필 역할 (관리자 목록이 정함, 기본 대표): 홈 me.role, 서버 명령 vs-role
+          # 내 프로필 역할 (관리자 목록이 정함, 기본 통합): 홈 me.role, 서버 명령 vs-role
           curl -fs -H "$(bearer "$TT")" $B/vs/home | grep -q '"role":"all"'
           VTID=$(curl -fs -H "$(bearer "$TT")" $B/vs/roles | node -pe 'JSON.parse(require("fs").readFileSync(0)).users.find(u=>u.name==="새화면팀").id')
           curl -fs -H "$(bearer "$TT")" -XPUT -d '{"role":"edu"}' $B/vs/roles/$VTID | grep -q '"role":"edu"'
           curl -fs -H "$(bearer "$TT")" $B/vs/home | grep -q '"role":"edu"'
           test "$(VC -XPUT -d '{"role":"boss"}' $B/vs/roles/$VTID)" = 400
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$H" $B/vs/roles)" = 403
+          ADM vs-role vsteam 대표 | grep -q '새화면팀 (vsteam) → 통합'
           ADM vs-role vsteam 실 | grep -q '새화면팀 (vsteam) → 실'
           curl -fs -H "$(bearer "$TT")" $B/vs/home | grep -q '"role":"thread"'
           curl -fs -H "$H" -XPUT -d '{"logins":[]}' $B/vs/admins | grep -q '"admins":\[\]'
