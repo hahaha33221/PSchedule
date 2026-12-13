@@ -8413,6 +8413,8 @@
   // 수도회 고르기(택배 기록): 선택 칸 위에 [일정별 | 가나다순] + 이름 찾기. 선택 칸(sel)은 그대로 값을 가짐, 고른 순서는 기기에 기억(ps.monPick)
   // 일정별 = 퍼즐과 같은 교육일 순서(교육일 → 그날 가장 이른 시작 시간 → 번호 → id, 교육일 없으면 뒤), 가나다순 = 이름순
   // mons: [{ id, no, name, eduDate, eduTime }]
+  // 택배 내용물 목록 (팀 봉사자 화면 public/vsite.js 의 SHIP_CONTENTS 와 같게)
+  const SHIP_CONTENTS = { in: ["완성된 묵주", "실타래", "자른실", "십자가"], out: ["십자가", "불량 실타래", "자른실&십자가", "불량 완성된 묵주"] };
   function monPicker(sel, mons) {
     const first = sel.options[0] && sel.options[0].value === "" ? sel.options[0].text : null;
     sel.setAttribute("aria-label", sel.getAttribute("aria-label") || "수도회");
@@ -8916,7 +8918,9 @@
       const carrier = h("input", { value: s?.carrier || "", maxlength: "40", placeholder: "예: 우체국", list: "ops-carriers" });
       const carriers = h("datalist", { id: "ops-carriers" }, ["우체국", "CJ대한통운", "한진", "롯데", "로젠"].map((v) => h("option", { value: v })));
       const track = h("input", { value: s?.trackingNo || "", maxlength: "40", inputmode: "numeric" });
-      const contents = h("input", { value: s?.contents || "", maxlength: "200", placeholder: inbound ? "예: 완성 묵주" : "예: 자른 실 20타래, 십자가 50개" });
+      // 내용물: 목록에서 고름 (받기 = 완성된 묵주·실타래·자른실·십자가, 보내기 = 십자가·불량 실타래·자른실&십자가·불량 완성된 묵주). 예전 자유 글은 그대로 남겨 둠
+      const cList = SHIP_CONTENTS[dir], cOld = s?.contents && !cList.includes(s.contents) ? s.contents : "";
+      const contents = opsSel([...cList.map((x) => [x, x]), ...(cOld ? [[cOld, cOld]] : [])], s?.contents || "", "내용물 고르기");
       const qty = h("input", { type: "number", min: "0", inputmode: "numeric", value: s?.qty ?? "" });
       const status = opsSel(Object.entries(SHIP_STATUS), s?.status || (inbound ? "sent" : "ready"));
       const sent = h("input", { type: "date", value: s?.sentDate || "" }), arrived = h("input", { type: "date", value: s?.arrivedDate || "" });

@@ -24,8 +24,8 @@
   const ICON_CROSS = "FILL M12 1.2L14.1 3.6Q13.2 4.1 13.2 5.2V6.8H16.6Q17.5 6.8 18 5.9L20.6 8L18 10.1Q17.5 9.2 16.6 9.2H13.2V18.6Q13.2 19.7 14.1 20.2L12 22.8L9.9 20.2Q10.8 19.7 10.8 18.6V9.2H7.4Q6.5 9.2 6 10.1L3.4 8L6 5.9Q6.5 6.8 7.4 6.8H10.8V5.2Q10.8 4.1 9.9 3.6Z";
   const SECTIONS = [
     { key: "home", label: "홈", short: "홈", ic: "M4 11l8-6.5 8 6.5V20H4z M10 20v-5h4v5" },
-    { key: "edu", label: "1. 교육봉사", short: "교육", ic: "M4 5h16v15H4z M4 10h16 M9 3v4 M15 3v4", subs: [["cal", "교육 캘린더"], ["photos", "지난 교육 사진"], ["mon", "수도회별 교육봉사"]] },
-    { key: "thread", label: "2. 실봉사", short: "실", ic: ICON_YARN, subs: [["rule", "실 작업 기준"], ["supply", "공급된 타래실"], ["cut", "자른 실"], ["defect", "불량실 사진 모음"], ["talk", "실봉사자 소통"]] },
+    { key: "edu", label: "1. 교육봉사", short: "교육", ic: "M4 5h16v15H4z M4 10h16 M9 3v4 M15 3v4", subs: [["cal", "교육 캘린더"], ["photos", "교육 사진"], ["mon", "수도회별 교육봉사"]] },
+    { key: "thread", label: "2. 실봉사", short: "실", ic: ICON_YARN, subs: [["rule", "실 작업 기준"], ["supply", "공급된 타래실"], ["cut", "개별 실봉사"], ["defect", "불량실 사진 모음"], ["talk", "실봉사자 소통"]] },
     { key: "inspect", label: "3. 검수봉사", short: "검수", ic: ICON_CROSS, subs: [["rule", "검수 기준"], ["need", "검수 필요 물량"], ["cal", "검수 일정"], ["result", "검수 결과 기록"], ["records", "수도회별 검수 기록"], ["ship", "택배 입출고"], ["hand", "물품 전달·반납"]] },
     { key: "comm", label: "4. 기타(소통)", short: "소통", ic: "M5 18.5V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8.5z", subs: [["notice", "공지"], ["opinion", "봉사자 의견 게시판"], ["mon", "수도회 소통"]] }
   ];
@@ -46,7 +46,7 @@
 
   /* ---------- 작은 부품 ---------- */
   const btn = (text, onclick, cls) => h("button", { type: "button", class: "btn " + (cls || "btn--ghost btn--sm"), text, onclick });
-  const kindTag = (k) => h("span", { class: `vs-kind vs-kind--${k}`, text: KIND[k] || k });
+  const kindTag = (k, name) => h("span", { class: `vs-kind vs-kind--${k}`, text: k === "etc" ? name || "기타" : KIND[k] || k });
   const empty = (t) => h("p", { class: "vs-empty", text: t });
   const head = (title, extra) => h("div", { class: "vs-head" }, [h("h2", { class: "vs-head__title", text: title }), extra || null]);
   const card = (kids, cls) => h("section", { class: "vs-card" + (cls ? " " + cls : "") }, kids);
@@ -69,6 +69,7 @@
 
   // 입력 창: fields [{ key, label, type: text|date|number|select|textarea|file, options, value, required }]
   function formDialog(title, fields, onSave, saveLabel = "저장") {
+    const wraps = new Map(), wrapOf = (f, el) => { wraps.set(f, el); return el; };
     const inputs = {}, err = h("p", { class: "form-error", role: "alert", hidden: true });
     const body = h("form", { class: "stack vs-form", onsubmit: async (e) => {
       e.preventDefault();
@@ -78,9 +79,17 @@
       ok.disabled = true; err.hidden = true;
       try { await onSave(v); C.closeDialog(); } catch (ex) { err.textContent = ex.message; err.hidden = false; } finally { ok.disabled = false; }
     } }, [
-      ...fields.map((f, i) => {
+      ...fields.map((f, i) => wrapOf(f, (() => {
         let el;
-        if (f.type === "select") el = h("select", { class: "input" }, f.options.map(([val, label]) => h("option", { value: val, selected: String(f.value ?? "") === String(val) ? true : null, text: label })));
+        if (f.type === "select" && f.optionsBy) {
+          // f.optionsBy = { key, map }: 다른 칸(key)의 값에 따라 고를 것이 바뀜. 지금 값이 목록에 없으면(예전 자유 글) 그대로 남겨 둠
+          el = h("select", { class: "input" });
+          const keep = String(f.value ?? ""), legacy = keep && !Object.values(f.optionsBy.map).flat().includes(keep) ? keep : "";
+          let cur = keep;
+          const opts = () => { const list = f.optionsBy.map[inputs[f.optionsBy.key]?.value] || []; el.replaceChildren(...[["", f.first || "-"], ...list.map((x) => [x, x]), ...(legacy ? [[legacy, legacy]] : [])].map(([v, t]) => h("option", { value: v, text: t }))); el.value = list.includes(cur) || cur === legacy ? cur : ""; };
+          el.addEventListener("change", () => { cur = el.value; });
+          queueMicrotask(() => { opts(); inputs[f.optionsBy.key]?.addEventListener("change", opts); });
+        } else if (f.type === "select") el = h("select", { class: "input" }, f.options.map(([val, label]) => h("option", { value: val, selected: String(f.value ?? "") === String(val) ? true : null, text: label })));
         else if (f.type === "textarea") el = h("textarea", { class: "input", rows: f.rows || 4, maxlength: f.max || 3000, value: f.value ?? "" });
         else if (f.type === "file") el = h("input", { class: "input", type: "file", accept: "image/*", multiple: f.multiple ? true : null });
         else if (f.type === "check") el = h("input", { type: "checkbox", checked: f.value ? true : null });
@@ -97,12 +106,24 @@
         }
         // f.mons: 수도회 고르기 = [일정별 | 가나다순] + 이름 찾기 (app.js monPicker)
         if (f.mons && C.monPicker) { el.setAttribute("aria-label", f.label); return h("div", { class: "field" }, [h("span", { class: "field__label", text: f.label }), C.monPicker(el, f.mons), f.hint ? h("span", { class: "field__hint", text: f.hint }) : null]); }
-        return f.type === "check" ? h("label", { class: "vs-check" }, [el, h("span", { text: f.label })]) : h("label", { class: "field" }, [h("span", { class: "field__label" }, [f.label + (f.required ? " *" : ""), f.note ? h("span", { class: "field__note", text: f.note }) : null]), el, warn, f.hint ? h("span", { class: "field__hint", text: f.hint }) : null]);
-      }),
+        // 날짜 칸: 이름표 옆에 고른 날의 요일 (예: 12/21(월))
+        const wdNote = f.type === "date" ? h("span", { class: "field__note vs-wd" }) : null;
+        if (wdNote) { const upd = () => { wdNote.textContent = /^\d{4}-\d{2}-\d{2}$/.test(el.value) ? `${md(el.value)}` : ""; }; el.addEventListener("input", upd); el.addEventListener("change", upd); upd(); }
+        return f.type === "check" ? h("label", { class: "vs-check" }, [el, h("span", { text: f.label })]) : h("label", { class: "field" }, [h("span", { class: "field__label" }, [f.label + (f.required ? " *" : ""), f.note ? h("span", { class: "field__note", text: f.note }) : null, wdNote]), el, warn, f.hint ? h("span", { class: "field__hint", text: f.hint }) : null]);
+      })())),
       err,
       h("div", { class: "actions" }, [h("button", { class: "btn btn--ghost", type: "button", text: "취소", "data-close": true }), h("button", { class: "btn btn--primary", type: "submit", text: saveLabel })])
     ]);
-    C.openDialog(title, body);
+    // f.showIf(값들): 다른 칸 값에 따라 칸을 보이거나 숨김(숨기면 필수도 풂). title 이 함수면 값에 따라 창 제목이 바뀜
+    const vals = () => Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, el.value]));
+    const sync = () => {
+      const v = vals();
+      for (const f of fields) if (f.showIf && wraps.get(f)) { const on = !!f.showIf(v); wraps.get(f).hidden = !on; inputs[f.key].required = !!f.required && on; }
+      if (typeof title === "function") { const t = document.getElementById("dialog-title"); if (t) t.textContent = title(v); }
+    };
+    body.addEventListener("change", sync); body.addEventListener("input", sync);
+    C.openDialog(typeof title === "function" ? title(vals()) : title, body);
+    sync();
   }
 
   // 사진: 다른 화면과 같이 긴 변 900px·JPEG 46KB 안쪽으로 줄여 올림 (운영 nginx 가 64KB 넘는 요청을 413 으로 막음, deploy/nginx-site.conf)
@@ -130,10 +151,15 @@
   }
 
   /* ---------- 틀 ---------- */
+  // 택배 입출고는 관리자 목록 봉사자만 봄 (일반 팀 봉사자에게는 탭·홈 택배 현황을 숨기고, 서버도 택배 목록을 보내지 않음)
+  const shipOK = () => !!(C.admin ?? C.user.vsAdmin);
+  // 택배 내용: 구분마다 목록에서 고름 (예전에 적은 자유 글은 그대로 보여 줌)
+  const SHIP_CONTENTS = { in: ["완성된 묵주", "실타래", "자른실", "십자가"], out: ["십자가", "불량 실타래", "자른실&십자가", "불량 완성된 묵주"] };
+  const SHIP_CHIPS = ["완성된 묵주", "실타래", "자른실", "십자가", "자른실&십자가", "불량 실타래", "불량 완성된 묵주"];
   function route() {
     const [, , sec = "home", sub = ""] = location.hash.replace(/^#/, "").split("/");
     const s = SECTIONS.find((x) => x.key === sec) || SECTIONS[0];
-    const subKey = s.subs ? (s.subs.find((x) => x[0] === sub) || s.subs[0])[0] : "";
+    const subKey = s.subs ? (s.subs.find((x) => x[0] === sub && (sub !== "ship" || shipOK())) || s.subs[0])[0] : "";
     return { s, sub: subKey };
   }
   function frame(r, main) {
@@ -150,7 +176,7 @@
       ? h("button", { type: "button", class: "vs-part is-switch", title: "부서 봉사자 화면으로 바꾸기", onclick: () => C.toDept().catch((e) => C.toast(e.message)) }, ["팀 봉사자", h("span", { class: "vs-part__sw", text: "⇄" })])
       : h("span", { class: "vs-part", text: C.user.role === "volunteer" ? "팀 봉사자" : "팀 봉사자 화면" })]));
     const nav = h("nav", { class: "vs-nav", "aria-label": "메뉴" }, SECTIONS.map((s) => h("a", { class: "vs-nav__link" + (s === r.s ? " is-active" : ""), href: `#/vs/${s.key}`, "aria-current": s === r.s ? "page" : null }, [svg(s.ic, "vs-nav__ic"), h("span", { class: "vs-nav__long", text: s.label }), h("span", { class: "vs-nav__short", text: s.short })])));
-    const subs = r.s.subs ? h("div", { class: "vs-subs", role: "tablist" }, r.s.subs.map(([k, label]) => h("a", { class: "vs-sub" + (k === r.sub ? " is-active" : ""), role: "tab", "aria-selected": String(k === r.sub), href: `#/vs/${r.s.key}/${k}`, text: label }))) : null;
+    const subs = r.s.subs ? h("div", { class: "vs-subs", role: "tablist" }, r.s.subs.filter(([k]) => k !== "ship" || shipOK()).map(([k, label]) => h("a", { class: "vs-sub" + (k === r.sub ? " is-active" : ""), role: "tab", "aria-selected": String(k === r.sub), href: `#/vs/${r.s.key}/${k}`, text: label }))) : null;
     return h("div", { class: "vs" }, [top, nav, h("main", { class: "vs-main", id: "main" }, [r.s.key === "home" ? null : h("h1", { class: "vs-title", text: r.s.label }), subs, main])]);
   }
 
@@ -174,7 +200,7 @@
     catch (e) { if (e.status !== 401) main.replaceChildren(empty(e.message || "불러오지 못했어요.")); }
   }
 
-  /* ---------- 홈 (위에서부터): 다가오는 검수 일정 → 캘린더(교육 일정·검수 일정·택배, 날짜를 누르면 그날 것) → 검수 현황 → 택배 현황 ---------- */
+  /* ---------- 홈 (위에서부터): 다가오는 검수 일정 → 캘린더(교육·실·검수·기타 일정, 검수 일정, 택배, 날짜를 누르면 그날 것) → 택배 현황(관리자 목록만) ---------- */
   /* ---------- 홈 맨 위 '내 프로필': 내 역할(실 / 교육·검수 / 통합)과 내가 볼 페이지 안내 (메뉴는 숨기지 않음) ---------- */
   // 캐릭터 그림: public/vs-profile/{thread,edu,all}-{240,480}.webp (원본 '내프로필_예시이미지.pdf' 안 그림을 그대로 꺼내 줄임, 배경 투명)
   const ROLES = {
@@ -217,9 +243,9 @@
       profileCard(d),
       card([head("다가오는 검수 일정", h("a", { class: "vs-more", href: "#/vs/inspect/cal", text: "검수 일정 ›" })),
         upcomingShifts(d).length ? h("ul", { class: "vs-scards" }, upcomingShifts(d).slice(0, 3).map((x) => shiftCard(d, x, reload))) : empty("다가오는 검수 일정이 없어요.")]),
-      calendar(d, reload, { key: "home", title: "캘린더", events: true, shifts: true, ship: true }),
-      statsCard(d),
-      card([head("택배 현황", h("a", { class: "vs-more", href: "#/vs/inspect/ship", text: "택배 전체 보기 ›" })),
+      calendar(d, reload, { key: "home", title: "캘린더", events: true, shifts: true, ship: !!d.ship }),
+      // 검수 현황 카드는 홈에서 뺌 (같은 숫자는 검수 › 검수 필요 물량에)
+      d.ship && card([head("택배 현황", h("a", { class: "vs-more", href: "#/vs/inspect/ship", text: "택배 전체 보기 ›" })),
         h("div", { class: "vs-stats" }, [h("div", { class: "vs-stat vs-stat--in" }, [h("span", { text: "들어온 택배" }), h("b", { text: num(d.ship.in) })]), h("div", { class: "vs-stat vs-stat--out" }, [h("span", { text: "나간 택배" }), h("b", { text: num(d.ship.out) })])]),
         d.ship.recent.length ? h("ul", { class: "vs-ships" }, d.ship.recent.map(shipLine(d, reload))) : empty("아직 택배 기록이 없어요.")])
     ];
@@ -233,7 +259,7 @@
   ]) : null);
   // 택배 한 줄: 누르면 상세 창
   const shipLine = (d, reload) => (s) => h("li", { class: "vs-ship" }, h("button", { type: "button", class: "vs-ship__btn", "aria-label": `${md(s.date)} ${s.dir === "in" ? "들어온" : "나간"} 택배 ${s.party || ""} 자세히`, onclick: () => shipModal(d, s, reload) }, [h("span", { class: "vs-ev__date", text: md(s.date) }), h("span", { class: `vs-dir vs-dir--${s.dir}`, text: s.dir === "in" ? "들어옴" : "나감" }), h("span", { class: "vs-ship__main", text: [s.party, s.contents].filter(Boolean).join(" · ") || "-" }), s.qty != null ? h("b", { class: "vs-ship__qty", text: num(s.qty) }) : null]));
-  const shipFields = (d) => [{ key: "date", label: "날짜", type: "date", value: todayK(), required: true }, { key: "dir", label: "구분", type: "select", options: [["in", "들어온 택배"], ["out", "나간 택배"]], value: "in" }, { key: "monasteryId", label: "수도회", type: "select", options: monOpts(d), mons: d.monasteries, value: "", hint: "수도회가 아니면 비워 두고 아래에 보낸 곳을 적어요" }, { key: "party", label: "보낸 곳 (수도회가 아닐 때)", max: 80 }, { key: "contents", label: "내용", max: 200, hint: "예: 착불로 온 완성 묵주, 미통과 묵주 반송, 실·십자가 발송" }, { key: "qty", label: "수량", type: "number" }, { key: "note", label: "비고" }];
+  const shipFields = (d) => [{ key: "date", label: "날짜", type: "date", value: todayK(), required: true }, { key: "dir", label: "구분", type: "select", options: [["in", "들어온 택배"], ["out", "나간 택배"]], value: "in" }, { key: "monasteryId", label: "수도회", type: "select", options: monOpts(d), mons: d.monasteries, value: "", hint: "수도회가 아니면 비워 두고 아래에 보낸 곳을 적어요" }, { key: "party", label: "보낸 곳 (수도회가 아닐 때)", max: 80 }, { key: "contents", label: "내용", type: "select", optionsBy: { key: "dir", map: SHIP_CONTENTS }, first: "고르기", value: "" }, { key: "qty", label: "수량", type: "number" }, { key: "note", label: "비고" }];
   const shipRow = (s) => ({ ...s, monasteryId: s.monasteryId == null ? "" : String(s.monasteryId), party: s.monasteryId == null ? s.party : "", label: s.party });
   // 택배 상세 창 (관리자는 창 안에서 고치기·지우기)
   function shipModal(d, s, reload) {
@@ -250,9 +276,11 @@
     if (sub === "mon") return eduMons(d, reload);
     return eduCal(d, reload);
   }
+  // 구분: 교육 / 실 / 검수 / 기타(직접입력) — 기타는 구분 이름을 적음 (예: 봉헌회), 캘린더 칩·그날 창에 그 이름
   const eventForm = (e, reload) => formDialog(e ? "일정 고치기" : "일정 추가", [
     { key: "date", label: "날짜", type: "date", value: e?.date || todayK(), required: true },
-    { key: "kind", label: "구분", type: "select", options: Object.entries(KIND), value: e?.kind || "edu" },
+    { key: "kind", label: "구분", type: "select", options: [...Object.entries(KIND), ["etc", "기타(직접입력)"]], value: e?.kind || "edu" },
+    { key: "kindName", label: "구분 이름", value: e?.kindName || "", max: 20, required: true, showIf: (v) => v.kind === "etc", hint: "예: 봉헌회" },
     { key: "title", label: "제목", value: e?.title || "", required: true, max: 120 },
     { key: "detail", label: "상세 설명", type: "textarea", value: e?.detail || "", hint: "시간, 인원, 준비물 등" }
   ], async (v) => { await C.api(e ? `/vs/events/${e.id}` : "/vs/events", { method: e ? "PUT" : "POST", body: v }); C.toast("저장했어요."); reload(); });
@@ -301,7 +329,7 @@
     let month = cache[K + "Month"] && MONTHS.includes(cache[K + "Month"]) ? cache[K + "Month"] : MONTHS.includes(t.slice(0, 7)) ? t.slice(0, 7) : MONTHS.at(-1);
     let pick = cache[K + "Pick"] || (t.startsWith(month) ? t : "");
     const box = h("div", { class: "vs-calbox" });
-    const shipsOf = (ds) => (opts.ship && d.ship?.all ? d.ship.all.filter((x) => x.date === ds) : []);
+    const shipsOf = (ds) => (opts.ship && d.ship?.all ? d.ship.all.filter((x) => x.date === ds && (!opts.shipDir || x.dir === opts.shipDir)) : []);
     const draw = () => {
       const evAll = opts.events ? d.events : [], shAll = opts.shifts ? d.shifts : []; // 봉사 신청 뒤 d.shifts 가 바뀌므로 그릴 때마다 읽음
       const [y, m] = parts(month + "-01"), first = `${month}-01`, start = wday(first), last = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -313,7 +341,7 @@
         const tm = (v) => (v ? h("span", { class: "vs-cal__t", text: v + " " }) : null); // 휴대폰 칸에서는 시간을 숨김
         const sp = out ? [] : shipsOf(ds), nIn = sp.filter((x) => x.dir === "in").length, nOut = sp.length - nIn;
         const shipChip = sp.length ? h("span", { class: "vs-cal__ev vs-cal__ev--ship", title: `택배 들어옴 ${nIn} · 나감 ${nOut}` }, ["📦", nIn ? h("span", { class: "vs-cal__in" }, [h("span", { class: "vs-cal__w", text: " 들어옴" }), ` ${nIn}`]) : null, nIn && nOut ? h("span", { class: "vs-cal__w", text: " ·" }) : null, nOut ? h("span", { class: "vs-cal__out" }, [h("span", { class: "vs-cal__w", text: " 나감" }), ` ${nOut}`]) : null]) : null;
-        const chips = [...(shipChip ? [shipChip] : []), ...shs.map((x) => h("span", { class: "vs-cal__ev vs-cal__ev--inspect" + (x.people.length >= x.need ? " is-full" : ""), title: `${chipText(x)} · 신청 ${x.people.length}/${x.need}` }, [tm(x.startTime), chipText(x)])), ...evs.map((e) => h("span", { class: `vs-cal__ev vs-cal__ev--${e.kind}`, title: e.title }, [tm(e.time), e.title]))];
+        const chips = [...(shipChip ? [shipChip] : []), ...shs.map((x) => h("span", { class: "vs-cal__ev vs-cal__ev--inspect" + (x.people.length >= x.need ? " is-full" : ""), title: `${chipText(x)} · 신청 ${x.people.length}/${x.need}` }, [tm(x.startTime), chipText(x)])), ...evs.map((e) => h("span", { class: `vs-cal__ev vs-cal__ev--${e.kind}`, title: e.kind === "etc" ? `${e.kindName} · ${e.title}` : e.title }, [tm(e.time), e.kind === "etc" ? `${e.kindName} ${e.title}` : e.title]))];
         if (out) { cells.push(h("span", { class: "vs-cal__cell is-out", "aria-hidden": "true" }, h("span", { class: "vs-cal__num", text: String(dd) }))); continue; }
         cells.push(h("button", { type: "button", "data-date": ds, class: "vs-cal__cell" + (ds === pick ? " is-on" : "") + (ds === t ? " is-today" : "") + (ds < t ? " is-past" : "") + (chips.length ? " has-ev" : ""), "aria-label": md(ds), onclick: (e) => { pick = ds; cache[K + "Pick"] = ds; draw(); const one = sp.length === 1 && e.target.closest?.(".vs-cal__ev--ship"); if (one) shipModal(d, sp[0], reload); else openDay(ds); } }, [
           h("span", { class: "vs-cal__num" + (wday(ds) === 0 ? " is-sun" : wday(ds) === 6 ? " is-sat" : ""), text: String(dd) }),
@@ -340,7 +368,7 @@
       const body = h("div", { class: "stack vs-daym" }, [
         shs.length ? h("ul", { class: "vs-scards" }, shs.map((x) => shiftCard(d, x, redo, reload))) : opts.shifts ? h("p", { class: "vs-muted", text: "검수 일정이 없어요" }) : null,
         evs.length ? h("ul", { class: "vs-evd" }, evs.map((e) => h("li", null, [
-          h("div", { class: "vs-evd__head" }, [kindTag(e.kind), h("b", { text: (e.time ? e.time + " " : "") + e.title }), C.admin && e.src === "vs" ? rowActions(() => eventForm(e, reload), () => askDelete("일정", `/vs/events/${e.id}`, reload)) : null]),
+          h("div", { class: "vs-evd__head" }, [kindTag(e.kind, e.kindName), h("b", { text: (e.time ? e.time + " " : "") + e.title }), C.admin && e.src === "vs" ? rowActions(() => eventForm(e, reload), () => askDelete("일정", `/vs/events/${e.id}`, reload)) : null]),
           e.detail ? h("p", { class: "vs-pre", text: e.detail }) : null,
           e.visit ? visitLines(e.visit, e.title) : null
         ]))) : null,
@@ -351,13 +379,13 @@
       C.openDialog(`${md(ds)}${ds === t ? " · 오늘" : ""}`, body);
     };
     draw();
-    const adds = C.admin ? h("span", { class: "vs-row-act" }, [opts.events ? btn("+ 일정 추가", () => eventForm(null, reload), "btn btn--primary btn--sm") : null, opts.shifts ? btn("+ 검수 일정 만들기", () => shiftForm(null, reload, pick, d), "btn btn--primary btn--sm") : null]) : null;
+    const adds = C.admin ? h("span", { class: "vs-row-act" }, [opts.events ? btn("+ 일정 추가", () => eventForm(null, reload), "btn btn--primary btn--sm") : null, opts.shifts ? btn("+ 검수 일정 만들기", () => shiftForm(null, reload, pick, d), "btn btn--primary btn--sm") : null, opts.shipAdd ? addBtn("/vs/ship", "택배", shipFields(d), reload) : null]) : null;
     return card([head(opts.title, adds), box]);
   }
   function eduCal(d, reload) { return calendar(d, reload, { key: "edu", title: "교육 캘린더", events: true }); }
   const albumMonOpts = (d) => [["", "고르지 않음"], ...[...d.monasteries].sort((a, b) => (a.no ?? 1e9) - (b.no ?? 1e9)).map((m) => [String(m.id), monName(m)])];
   function eduPhotos(d, reload) {
-    const add = () => formDialog("지난 교육 사진 올리기", [
+    const add = () => formDialog("교육 사진 올리기", [
       { key: "date", label: "날짜", type: "date", value: todayK(), required: true },
       { key: "note", label: "설명", max: 200 },
       { key: "monasteryId", label: "수도회 (고르면 수도회 퍼즐에도 보여요)", type: "select", options: albumMonOpts(d), value: "" },
@@ -378,7 +406,7 @@
       { key: "note", label: "설명", value: a.note || "", max: 200 },
       { key: "monasteryId", label: "수도회 (고르면 수도회 퍼즐에도 보여요)", type: "select", options: albumMonOpts(d), value: a.monasteryId == null ? "" : String(a.monasteryId) }
     ], async (v) => { await C.api(`/vs/albums/${a.id}`, { method: "PUT", body: v }); C.toast("저장했어요."); reload(); });
-    return card([head("지난 교육 사진", C.uploader ? btn("+ 사진 올리기", add, "btn btn--primary btn--sm vs-up") : null),
+    return card([head("교육 사진", C.uploader ? btn("+ 사진 올리기", add, "btn btn--primary btn--sm vs-up") : null),
       d.albums.length ? h("div", { class: "vs-albums" }, d.albums.map((a) => h("article", { class: "vs-album" }, [
         h("div", { class: "vs-album__head" }, [h("b", { text: md(a.date) }), a.mon ? h("span", { class: "vs-badge", text: a.mon }) : null, a.note && a.note !== a.mon.replace(/^\d+\. /, "") ? h("span", { text: a.note }) : null, C.uploader ? h("span", { class: "vs-row-act" }, [btn("사진 추가", () => more(a), "btn btn--ghost btn--sm vs-up"), C.admin ? btn("고치기", () => edit(a)) : null, C.admin ? btn("지우기", () => askDelete("사진 묶음", `/vs/albums/${a.id}`, reload), "btn--ghost btn--sm vs-del") : null]) : null]),
         a.by?.length ? h("p", { class: "vs-muted vs-album__by", text: `올린 사람 ${a.by.join(", ")}` }) : null,
@@ -463,7 +491,7 @@
     ], async (v) => {
       if (!v.files.length) throw new Error("사진을 골라 주세요.");
       await newAlbum({ date: v.date, note: m.name, monasteryId: m.id }, v.files);
-      C.toast("올렸어요. 지난 교육 사진에도 같이 보여요."); reload();
+      C.toast("올렸어요. 교육 사진에도 같이 보여요."); reload();
     }, "올리기");
     const body = h("div", { class: "stack vs-monm" }, [
       h("dl", { class: "vs-monm__main" }, [
@@ -530,12 +558,26 @@
       table([{ label: "날짜", get: (r) => md(r.date) }, { label: "봉사자", get: (r) => r.person }, { label: "타래 수", cls: "vs-num", get: (r) => num(r.skeins) }, { label: "비고", get: (r) => r.note }], d.supply,
         { actions: adminActs("/vs/supply", "공급 기록", F, reload) })]);
   }
+  // 개별 실봉사 = 실봉사자 현황표 (No / 이름(세례명) / 자른실 / 남은실 / 작업중 / 비고, 값은 글 그대로)
+  //  관리자 목록: 줄 추가(계정 고르기 또는 이름만)·고치기·지우기·↑↓ 순서 / 봉사자: 자기 계정에 이어진 줄의 자른실·남은실·작업중·비고만
   function threadCut(d, reload) {
-    const F = [{ key: "date", label: "날짜", type: "date", value: todayK(), required: true }, { key: "person", label: "봉사자", required: true, max: 60 }, { key: "qty", label: "자른 실 수량", type: "number", required: true }, { key: "state", label: "실 상태", type: "select", options: [["", "-"], ...Object.entries(STATE)], value: "" }, { key: "note", label: "비고" }];
-    return card([head("자른 실 (봉사자별 기록)", addBtn("/vs/cut", "자른 실 기록", F, reload)),
-      table([{ label: "날짜", get: (r) => md(r.date) }, { label: "봉사자", get: (r) => r.person }, { label: "자른 실 수량", cls: "vs-num", get: (r) => num(r.qty) }, { label: "실 상태", get: (r) => (r.state ? h("span", { class: `vs-state vs-state--${r.state}`, text: STATE[r.state] }) : "-") }, { label: "비고", get: (r) => r.note }], d.cut,
-        { actions: adminActs("/vs/cut", "자른 실 기록", F, reload) })]);
+    const rows = d.status || [];
+    const vf = (r) => [{ key: "cut", label: "자른실", value: r?.cut || "", max: 100, hint: "예: 3100, 336 (수거완료)" }, { key: "remain", label: "남은실", value: r?.remain || "", max: 100, hint: "예: 111타래, 수거완료" }, { key: "working", label: "작업중", value: r?.working || "", max: 100, hint: "예: 작업중 10타래" }, { key: "note", label: "비고", value: r?.note || "", max: 300 }];
+    const acct = (r) => { const used = new Set(rows.filter((x) => x.userId && x.id !== r?.id).map((x) => x.userId)); return [["", "계정 없이 이름만"], ...(d.teamUsers || []).filter((u) => !used.has(u.id)).map((u) => [String(u.id), `${u.name} (${u.login})`])]; };
+    const adminForm = (r) => formDialog(r ? "개별 실봉사 고치기" : "개별 실봉사 줄 추가", [
+      { key: "userId", label: "계정", type: "select", options: acct(r), value: r?.userId ?? "", hint: "계정을 고르면 그 봉사자가 자기 줄을 고칠 수 있어요" },
+      { key: "person", label: "이름(세례명)", value: r?.person || "", max: 60, hint: "비우면 계정 이름. 예: 홍길동 미카엘" }, ...vf(r)
+    ], async (v) => { await C.api(r ? `/vs/thread-status/${r.id}` : "/vs/thread-status", { method: r ? "PUT" : "POST", body: v }); C.toast("저장했어요."); reload(); });
+    const ownForm = (r) => formDialog(`${r.person} 님 실봉사 고치기`, vf(r), async (v) => { await C.api(`/vs/thread-status/${r.id}`, { method: "PUT", body: v }); C.toast("저장했어요."); reload(); });
+    const move = async (r, dir) => { await act(() => C.api(`/vs/thread-status/${r.id}/move`, { method: "POST", body: { dir } })); reload(); };
+    const acts = (r, i) => C.admin ? h("span", { class: "vs-row-act" }, [btn("↑", () => move(r, -1), "btn--ghost btn--sm vs-mv"), btn("↓", () => move(r, 1), "btn--ghost btn--sm vs-mv"), btn("고치기", () => adminForm(r)), btn("지우기", () => askDelete(`${r.person} 줄`, `/vs/thread-status/${r.id}`, reload), "btn--ghost btn--sm vs-del")].map((b, k) => (k === 0 && i === 0) || (k === 1 && i === rows.length - 1) ? (b.disabled = true, b) : b))
+      : r.userId === C.user.id ? h("span", { class: "vs-row-act" }, [btn("내 줄 고치기", () => ownForm(r), "btn btn--primary btn--sm")]) : h("span", { class: "vs-row-act" });
+    return card([head("개별 실봉사", C.admin ? btn("+ 개별 실봉사 기록 추가", () => adminForm(null), "btn btn--primary btn--sm") : null),
+      !C.admin && rows.some((r) => r.userId === C.user.id) ? h("p", { class: "vs-muted", text: "내 줄의 자른실·남은실·작업중·비고는 직접 고칠 수 있어요." }) : null,
+      table([{ label: "No", cls: "vs-num", get: (r) => String(rows.indexOf(r) + 1) }, { label: "이름(세례명)", get: (r) => r.userId === C.user.id ? h("b", { text: `${r.person} (나)` }) : r.person }, { label: "자른실", get: (r) => r.cut }, { label: "남은실", get: (r) => r.remain }, { label: "작업중", get: (r) => r.working }, { label: "비고", get: (r) => r.note }], rows,
+        { rowCls: (r) => (r.userId === C.user.id ? "is-mine" : ""), empty: "아직 실봉사자 현황이 없어요.", actions: rows.some((r) => C.admin || r.userId === C.user.id) ? (r) => acts(r, rows.indexOf(r)) : null })]);
   }
+
   function threadDefect(d, reload) {
     const add = () => formDialog("불량실 사진 올리기", [{ key: "date", label: "날짜", type: "date", value: todayK(), required: true }, { key: "note", label: "설명", max: 300 }, { key: "files", label: "사진", type: "file", multiple: true }], async (v) => {
       if (!v.files.length) throw new Error("사진을 골라 주세요.");
@@ -568,15 +610,9 @@
   /* ---------- 3. 검수(택배 포함) ---------- */
   function pageInspect(d, sub, reload) {
     // 검수 기준 = 첫 탭 (다른 탭 위에 붙어 있던 기준 상자는 없앰)
-    const page = { rule: inspRule, need: inspNeed, cal: inspCal, result: inspResult, records: inspRecords, ship: inspShip, hand: inspHand }[sub] || inspRule;
+    const page = { rule: inspRule, need: inspNeed, cal: inspCal, result: inspResult, records: inspRecords, ship: d.ship ? inspShip : null, hand: inspHand }[sub] || inspRule;
     return [page(d, reload)];
   }
-  // 검수 현황 (홈): 완료한 수 · 앞으로 할 수
-  const statsCard = (d) => card([head("검수 현황"), h("div", { class: "vs-sum" }, [
-    h("p", null, ["지금까지 우리가 ", h("b", { class: "vs-sum__done", text: num(d.stats.done) }), " 개를 완료했어요"]),
-    h("p", { text: `${C.user.name}님 덕분에 이만큼 완성할 수 있었어요💗` }),
-    h("p", null, ["앞으로 ", h("b", { class: "vs-sum__left", text: num(d.stats.left) }), " 개를 진행하면 돼요"])
-  ])]);
   const upcomingShifts = (d) => d.shifts.filter((x) => x.date >= todayK());
   // (1) 검수 필요 물량
   function inspNeed(d) {
@@ -697,11 +733,52 @@
       table([{ label: "날짜", get: (r) => md(r.date) }, { label: "수도회", get: (r) => r.mon }, { label: "받은 수량", cls: "vs-num", get: (r) => num(r.recv) }, { label: "통과", cls: "vs-num", get: (r) => num(r.pass) }, { label: "미통과", cls: "vs-num vs-bad", get: (r) => num(r.fail) }, { label: "비고", get: (r) => r.note }], rows,
         { actions: adminActs("/vs/inspections", "검수 기록", F, reload) })]);
   }
+  // 택배 입출고 (관리자 목록만): [캘린더 보기 | 목록보기]
+  //  캘린더 = 달 이동 + [나간 택배 | 들어온 택배], 칸에 그날 건수, 날짜를 누르면 그날 택배
+  //  목록보기 = [나간 택배 | 들어온 택배 | 전체] + 필터링(내용물 칩 여러 개) + 찾기(수도회·보낸 곳·내용·비고) + 날짜 오름차순·내림차순
   function inspShip(d, reload) {
-    // 행을 누르면 택배 상세 창 (고치기·지우기는 창 안에서)
-    return card([head("택배 입출고", addBtn("/vs/ship", "택배", shipFields(d), reload)),
-      table([{ label: "날짜", get: (r) => md(r.date) }, { label: "구분", get: (r) => h("span", { class: `vs-dir vs-dir--${r.dir}`, text: r.dir === "in" ? "들어온 택배" : "나간 택배" }) }, { label: "수도회·보낸 곳", get: (r) => r.party }, { label: "내용", get: (r) => r.contents }, { label: "수량", cls: "vs-num", get: (r) => num(r.qty) }, { label: "비고", get: (r) => r.note }], d.ship,
-        { onRow: (r) => shipModal(d, r, reload), rowLabel: (r) => `${md(r.date)} ${r.dir === "in" ? "들어온" : "나간"} 택배 ${r.party || ""} 자세히`, empty: "택배 기록이 없어요." })]);
+    const box = h("div", { class: "stack" });
+    const norm = (x) => String(x || "").normalize("NFC").replace(/\s+/g, "").toLowerCase();
+    const q = h("input", { class: "input vs-shipf__q", type: "search", placeholder: "수도회·내용 찾기", "aria-label": "택배 찾기 (수도회·보낸 곳·내용·비고)", value: cache.shipQ || "", enterkeyhint: "search" });
+    let listBox = null;
+    const rowsOf = () => {
+      const dir = cache.shipDir || "all", chips = cache.shipChips || [], w = norm(cache.shipQ), asc = cache.shipAsc === true;
+      return d.ship.all.filter((r) => (dir === "all" || r.dir === dir) && (!chips.length || chips.includes(r.contents)) && (!w || [r.party, r.contents, r.note].some((x) => norm(x).includes(w))))
+        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id - b.id) * (asc ? 1 : -1));
+    };
+    const drawList = () => {
+      if (!listBox) return;
+      const rows = rowsOf();
+      listBox.replaceChildren(h("p", { class: "vs-muted vs-shipf__n", text: `${rows.length}건` }),
+        table([{ label: "날짜", get: (r) => md(r.date) }, { label: "구분", get: (r) => h("span", { class: `vs-dir vs-dir--${r.dir}`, text: r.dir === "in" ? "들어온 택배" : "나간 택배" }) }, { label: "수도회·보낸 곳", get: (r) => r.party }, { label: "내용", get: (r) => r.contents }, { label: "수량", cls: "vs-num", get: (r) => num(r.qty) }, { label: "비고", get: (r) => r.note }], rows,
+          { onRow: (r) => shipModal(d, r, reload), rowLabel: (r) => `${md(r.date)} ${r.dir === "in" ? "들어온" : "나간"} 택배 ${r.party || ""} 자세히`, empty: d.ship.all.length ? "조건에 맞는 택배가 없어요." : "택배 기록이 없어요." }));
+    };
+    q.addEventListener("input", () => { cache.shipQ = q.value; drawList(); });
+    const draw = () => {
+      const view = cache.shipView || "list";
+      const top = seg([["cal", "캘린더 보기"], ["list", "목록보기"]], view, (k) => { cache.shipView = k; draw(); });
+      if (view === "cal") {
+        listBox = null;
+        const cdir = cache.shipCalDir || "out";
+        return box.replaceChildren(top, seg([["out", "나간 택배"], ["in", "들어온 택배"]], cdir, (k) => { cache.shipCalDir = k; draw(); }),
+          calendar(d, reload, { key: "ship", title: "택배 입출고", ship: true, shipDir: cdir, shipAdd: true }));
+      }
+      const open = !!cache.shipFilterOpen, chips = cache.shipChips || [], asc = cache.shipAsc === true;
+      const chipBtn = (c) => h("button", { type: "button", class: "vs-chip" + (chips.includes(c) ? " is-on" : ""), "aria-pressed": String(chips.includes(c)), text: c, onclick: () => { cache.shipChips = chips.includes(c) ? chips.filter((x) => x !== c) : [...chips, c]; draw(); } });
+      listBox = h("div", { class: "stack" });
+      box.replaceChildren(top, card([head("택배 입출고", addBtn("/vs/ship", "택배", shipFields(d), reload)),
+        seg([["out", "나간 택배"], ["in", "들어온 택배"], ["all", "전체"]], cache.shipDir || "all", (k) => { cache.shipDir = k; draw(); }),
+        h("div", { class: "vs-shipf" + (open ? " is-open" : "") }, [
+          h("button", { type: "button", class: "vs-shipf__tog", "aria-expanded": String(open), onclick: () => { cache.shipFilterOpen = !open; draw(); } }, [h("span", { text: chips.length ? `필터링 (${chips.length})` : "필터링" }), h("b", { text: open ? "접기" : "펼치기" })]),
+          open ? h("div", { class: "vs-chips", role: "group", "aria-label": "내용물로 거르기" }, SHIP_CHIPS.map(chipBtn)) : null,
+          open && chips.length ? h("button", { type: "button", class: "vs-more vs-shipf__clear", text: "모두 풀기", onclick: () => { cache.shipChips = []; draw(); } }) : null
+        ]),
+        h("div", { class: "vs-shipf__bar" }, [q, h("button", { type: "button", class: "vs-more vs-shipf__sort", "aria-label": asc ? "날짜 오름차순 (누르면 내림차순)" : "날짜 내림차순 (누르면 오름차순)", text: asc ? "오름차순 ↑" : "내림차순 ↓", onclick: () => { cache.shipAsc = !asc; draw(); } })]),
+        listBox]));
+      drawList();
+    };
+    draw();
+    return box;
   }
   function inspHand(d, reload) {
     const F = [{ key: "date", label: "날짜", type: "date", value: todayK(), required: true }, { key: "person", label: "주고받은 사람", required: true, max: 60 }, { key: "kind", label: "구분", type: "select", options: [["give", "전달"], ["return", "반납"]], value: "give" }, { key: "item", label: "물품", required: true, max: 80 }, { key: "qty", label: "수량", type: "number", required: true }, { key: "note", label: "비고" }];

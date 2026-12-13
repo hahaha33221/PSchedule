@@ -2877,3 +2877,26 @@ button.vs-piece:focus-visible path { stroke: #1864ab; stroke-width: 5; }
 .mon-pick__n:empty { display: none; }
 /* 아이폰 사파리: 16px 보다 작은 칸은 누르면 화면이 커짐 */
 @media (max-width: 640px) { .mon-pick__q { font-size: 16px; } }
+
+/* 택배 입출고 목록보기 (팀 봉사자 화면, 관리자 목록): 필터링 칩 · 찾기 · 날짜 순서 */
+.vs-shipf { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.vs-shipf__tog { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; min-height: 42px; padding: 0 14px; border: 0; background: transparent; font: inherit; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+.vs-shipf__tog b { color: var(--ink); }
+.vs-shipf.is-open .vs-shipf__tog { border-bottom: 1px solid var(--line); }
+.vs-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; padding: 10px; }
+.vs-chip { min-height: 36px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font: inherit; font-size: 13.5px; font-weight: 600; color: var(--ink-2); cursor: pointer; overflow-wrap: anywhere; }
+.vs-chip.is-on { border-color: var(--primary); background: var(--primary); color: var(--primary-ink); }
+.vs-shipf__clear { display: block; margin: 0 10px 10px auto; border: 0; background: transparent; cursor: pointer; }
+.vs-shipf__bar { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.vs-shipf__q { flex: 1 1 auto; width: auto; min-width: 0; }
+.vs-shipf__sort { flex: none; border: 0; background: transparent; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.vs-shipf__n { margin: 0; }
+@media (max-width: 640px) { .vs-shipf__q { font-size: 16px; } }
+
+/* 일정 구분 '기타(직접입력)' (예: 봉헌회): 보라 칩·딱지. 입력 창 날짜 옆 요일 */
+.vs-cal__ev--etc, .vs-kind--etc { background: #efe6ff; color: #5b3a9c; }
+.vs-wd { margin-left: 6px; }
+/* 개별 실봉사: 내 줄 강조, 순서 단추 */
+.vs-table tr.is-mine td { background: #f3fbe9; }
+.vs-mv { min-width: 34px; padding-inline: 6px; }
+.vs-table td.vs-td-act:has(> .vs-row-act:empty) { display: none; }

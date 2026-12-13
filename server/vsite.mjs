@@ -121,6 +121,8 @@ export function addVsTables(db) {
   if (!has("vs_album_photos", "created_by")) db.exec("ALTER TABLE vs_album_photos ADD COLUMN created_by INTEGER REFERENCES users(id) ON DELETE SET NULL"); // 올린 사람 (빈 칸으로 추가)
   if (!has("vs_albums", "monastery_id")) db.exec("ALTER TABLE vs_albums ADD COLUMN monastery_id INTEGER REFERENCES monasteries(id) ON DELETE SET NULL");
   if (!has("team_shifts", "vs_qty")) db.exec("ALTER TABLE team_shifts ADD COLUMN vs_qty INTEGER");
+  // 일정 구분 '기타(직접입력)': 적은 구분 이름 (빈 칸으로 추가). kind 칸은 CHECK(edu·thread·inspect) 라 기타는 kind='edu' + kind_name 으로 저장하고, 읽을 때 kind_name 이 있으면 'etc'
+  if (!has("vs_events", "kind_name")) db.exec("ALTER TABLE vs_events ADD COLUMN kind_name TEXT NOT NULL DEFAULT ''");
   db.exec(`
     -- 검수 결과 기록 (검수 봉사일마다 하나, 검수 결과 입력 목록 vs_inspectors 만 적음)
     CREATE TABLE IF NOT EXISTS vs_shift_results (
@@ -132,6 +134,20 @@ export function addVsTables(db) {
       undone     INTEGER NOT NULL DEFAULT 0,
       mime       TEXT,
       data       BLOB,
+      updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    -- 개별 실봉사 = 실봉사자 현황표 (예전 vs_thread_cut 은 그대로 두고 화면에서 안 씀). 값은 '3100', '111타래', '수거완료' 처럼 글로 받음
+    -- user_id 가 있으면 그 봉사자가 자기 줄의 자른실·남은실·작업중·비고를 고침, 나머지는 관리자 목록만
+    CREATE TABLE IF NOT EXISTS vs_thread_status (
+      id         INTEGER PRIMARY KEY,
+      user_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      person     TEXT NOT NULL,
+      cut        TEXT NOT NULL DEFAULT '',
+      remain     TEXT NOT NULL DEFAULT '',
+      working    TEXT NOT NULL DEFAULT '',
+      note       TEXT NOT NULL DEFAULT '',
+      sort       INTEGER NOT NULL DEFAULT 0,
       updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
@@ -264,7 +280,7 @@ export function createVsite(db, h) {
     return { by, covers };
   };
   const events = () => {
-    const own = db.prepare("SELECT id, date, kind, title, detail FROM vs_events ORDER BY date, id").all().map((e) => ({ ...e, src: "vs" }));
+    const own = db.prepare("SELECT id, date, kind, kind_name, title, detail FROM vs_events ORDER BY date, id").all().map(({ kind_name, ...e }) => ({ ...e, ...(kind_name ? { kind: "etc", kindName: kind_name } : {}), src: "vs" }));
     // 기존 교육 일정(수도회 방문)은 보기만: 고치기는 직원 화면에서
     const v = visitInfo();
     const edu = db.prepare(`SELECT s.id, s.date, s.title, s.start_time, s.end_time, s.place, s.note, m.name AS mon, m.no AS mon_no FROM vol_schedules s LEFT JOIN monasteries m ON m.id = s.monastery_id
@@ -312,29 +328,33 @@ export function createVsite(db, h) {
     received: db.prepare("SELECT COALESCE(SUM(qty), 0) AS n FROM team_recovery").get().n
   });
   const rule = (k) => setting(`vs_rule_${k}`) ?? RULE_DEFAULT[k];
+  // 개별 실봉사 현황표 (순서 sort → id)
+  const threadStatus = () => db.prepare("SELECT s.id, s.user_id AS userId, s.person, s.cut, s.remain, s.working, s.note, u.login FROM vs_thread_status s LEFT JOIN users u ON u.id = s.user_id ORDER BY s.sort, s.id").all();
   const SECTIONS = {
+    // 택배 입출고는 관리자 목록만 (일반 팀 봉사자에게는 ship: null — 화면도 택배 탭·홈 택배 현황을 숨김)
     home: (u, admin) => {
-      const ship = shipRows();
+      const ship = admin ? shipRows() : null;
       const sh = shifts();
-      return { events: events(), shifts: sh, stats: inspStats(sh), ship: { in: ship.filter((s) => s.dir === "in").length, out: ship.filter((s) => s.dir === "out").length, recent: ship.slice(0, 6), all: ship }, monasteries: monPick() };
+      return { events: events(), shifts: sh, stats: inspStats(sh), ship: ship && { in: ship.filter((s) => s.dir === "in").length, out: ship.filter((s) => s.dir === "out").length, recent: ship.slice(0, 6), all: ship }, monasteries: monPick() };
     },
     edu: () => {
       const { by, covers } = monVisits();
       return { events: events(), albums: albums(), monasteries: monRows().map((m) => ({ ...monOut(m), visits: by.get(m.id) || [], cover: covers.has(m.id) })) };
     },
-    thread: () => ({
+    thread: (u, admin) => ({
       rule: rule("thread"),
       supply: db.prepare("SELECT id, date, person, skeins, note FROM vs_thread_supply ORDER BY date DESC, id DESC").all(),
-      cut: db.prepare("SELECT id, date, person, qty, state, note FROM vs_thread_cut ORDER BY date DESC, id DESC").all(),
+      status: threadStatus(),
+      ...(admin ? { teamUsers: teamUsers().map((u) => ({ id: u.id, name: u.name, login: u.login })) } : {}),
       defects: defectPhotos(), posts: postRows("thread")
     }),
-    inspect: () => ({
+    inspect: (u, admin) => ({
       rule: rule("inspect"), ...(() => { const sh = shifts(); return { shifts: sh, stats: inspStats(sh) }; })(),
       rulePhotos: db.prepare("SELECT id, item FROM vs_rule_photos WHERE kind = 'inspect' ORDER BY id").all(),
       monasteries: monPick(),
       records: db.prepare("SELECT i.id, i.date, i.monastery_id AS monasteryId, m.name AS mon, m.no AS mon_no, i.recv, i.pass, i.fail, i.note FROM vs_inspections i LEFT JOIN monasteries m ON m.id = i.monastery_id ORDER BY i.date DESC, i.id DESC").all()
         .map(({ mon_no, ...r }) => ({ ...r, mon: monLabel(mon_no, r.mon) })),
-      ship: shipRows(),
+      ship: admin ? { all: shipRows() } : null,
       handovers: db.prepare("SELECT id, date, person, kind, item, qty, note FROM vs_handovers ORDER BY date DESC, id DESC").all()
     }),
     comm: (u, admin) => ({ notices: notices(), opinions: boardRows(u, admin), mon: postRows("mon") })
@@ -343,7 +363,7 @@ export function createVsite(db, h) {
   /* ---------- 쓰기 (관리자) ---------- */
   const now = "datetime('now')";
   const TABLES = {
-    events: { table: "vs_events", input: (b) => ({ date: dateOf(b.date, bad), kind: VS_KINDS.includes(b.kind) ? b.kind : bad2("구분을 골라 주세요."), title: str(b.title, 120) || bad2("제목을 적어 주세요."), detail: str(b.detail, 3000) }) },
+    events: { table: "vs_events", input: (b) => ({ date: dateOf(b.date, bad), ...(b.kind === "etc" ? { kind: "edu", kind_name: str(b.kindName, 20) || bad2("구분 이름을 적어 주세요.") } : { kind: VS_KINDS.includes(b.kind) ? b.kind : bad2("구분을 골라 주세요."), kind_name: "" }), title: str(b.title, 120) || bad2("제목을 적어 주세요."), detail: str(b.detail, 3000) }) },
     supply: { table: "vs_thread_supply", input: (b) => ({ date: dateOf(b.date, bad), person: str(b.person, 60) || bad2("봉사자를 적어 주세요."), skeins: int(b.skeins, "타래 수", bad), note: str(b.note) }) },
     cut: { table: "vs_thread_cut", input: (b) => ({ date: dateOf(b.date, bad), person: str(b.person, 60) || bad2("봉사자를 적어 주세요."), qty: int(b.qty, "자른 실 수량", bad), state: b.state ? (VS_STATES.includes(b.state) ? b.state : bad2("실 상태를 골라 주세요.")) : "", note: str(b.note) }) },
     inspections: { table: "vs_inspections", input: (b) => {
@@ -465,6 +485,40 @@ export function createVsite(db, h) {
       if (ph) db.prepare("UPDATE vs_shift_results SET mime = ?, data = ? WHERE shift_id = ?").run(ph.mime, ph.buf, sh.id);
       if (b.removePhoto && !ph) db.prepare("UPDATE vs_shift_results SET mime = NULL, data = NULL WHERE shift_id = ?").run(sh.id);
       return send(res, 200, { ok: true });
+    }
+
+    // 개별 실봉사 현황표: 관리자 목록은 줄 추가·고치기·지우기·순서, 봉사자는 자기 계정에 이어진 줄의 자른실·남은실·작업중·비고만
+    if ((m = path.match(/^\/api\/vs\/thread-status(?:\/(\d+))?(\/move)?$/)) && method !== "GET") {
+      const id = m[1] ? Number(m[1]) : null, b = method === "DELETE" ? {} : await readBig(req);
+      const row = id ? db.prepare("SELECT * FROM vs_thread_status WHERE id = ?").get(id) : null;
+      if (id && !row) throw missing("실봉사자 줄");
+      const vals = () => ({ cut: str(b.cut, 100), remain: str(b.remain, 100), working: str(b.working, 100), note: str(b.note, 300) });
+      const who = () => {
+        const uid = b.userId == null || b.userId === "" ? null : Number(b.userId);
+        const u = uid != null ? teamUsers().find((x) => x.id === uid) : null;
+        if (uid != null && !u) throw bad("계정을 다시 골라 주세요.");
+        const person = str(b.person, 60) || u?.name || bad2("이름(세례명)을 적어 주세요.");
+        if (uid != null && db.prepare("SELECT 1 FROM vs_thread_status WHERE user_id = ? AND id IS NOT ?").get(uid, id)) throw bad("이 계정은 이미 다른 줄에 이어져 있어요.");
+        return { user_id: uid, person };
+      };
+      if (m[2]) { // 순서 바꾸기: { dir: -1 | 1 }
+        need(); if (method !== "POST" || !row) throw missing("기록");
+        const list = db.prepare("SELECT id FROM vs_thread_status ORDER BY sort, id").all().map((x) => x.id), i = list.indexOf(id), j = i + (Number(b.dir) < 0 ? -1 : 1);
+        if (j >= 0 && j < list.length) { [list[i], list[j]] = [list[j], list[i]]; const up = db.prepare("UPDATE vs_thread_status SET sort = ? WHERE id = ?"); list.forEach((x, k) => up.run(k + 1, x)); }
+        return send(res, 200, { status: threadStatus() });
+      }
+      if (method === "POST" && !id) {
+        need(); const w = who(), v = vals(), sort = db.prepare("SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM vs_thread_status").get().n;
+        return send(res, 201, { id: Number(db.prepare("INSERT INTO vs_thread_status (user_id, person, cut, remain, working, note, sort, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(w.user_id, w.person, v.cut, v.remain, v.working, v.note, sort, user.id).lastInsertRowid) });
+      }
+      if (method === "PUT" && id) {
+        const own = row.user_id != null && row.user_id === user.id;
+        if (!admin && !own) throw forbid("자기 줄만 고칠 수 있어요.");
+        const v = vals(), w = admin ? who() : { user_id: row.user_id, person: row.person };
+        db.prepare("UPDATE vs_thread_status SET user_id = ?, person = ?, cut = ?, remain = ?, working = ?, note = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?").run(w.user_id, w.person, v.cut, v.remain, v.working, v.note, user.id, id);
+        return send(res, 200, { ok: true });
+      }
+      if (method === "DELETE" && id) { need(); db.prepare("DELETE FROM vs_thread_status WHERE id = ?").run(id); return send(res, 204); }
     }
 
     // ---- 여기부터 관리자만 ----

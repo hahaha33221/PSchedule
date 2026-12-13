@@ -18,6 +18,10 @@
  *   node server/admin.mjs vs-inspector-add <아이디|#id>       검수 결과 입력 목록에 넣기 (#26 처럼 계정 번호도 됨)
  *   node server/admin.mjs vs-inspector-remove <아이디|#id>    검수 결과 입력 목록에서 빼기
  *   node server/admin.mjs vs-role [<아이디|#id> 실|교육검수|통합]  팀 봉사자 역할(내 프로필) 보기·정하기 (기본 통합, 예전 이름 대표·공통도 받음)
+ *   node server/admin.mjs vs-thread-status [--dry] [--replace] < rows.json  개별 실봉사 현황표 넣기
+ *     rows.json = { "rows": [{ "login": "아이디(없어도 됨)", "person": "이름 세례명", "cut": "3100", "remain": "111타래", "working": "작업중 10타래", "note": "" }] } (엑셀 순서대로)
+ *     계정 잇기: login 이 있으면 그 아이디, 없으면 팀 봉사자 이름이 person 과 같거나 person 의 첫 낱말과 같은 계정이 하나일 때. 못 찾으면 이름만(계정 없이) 넣음
+ *     --dry 는 넣지 않고 무엇을 할지만 보여 줌, --replace 는 지금 줄을 모두 지우고 넣음(없으면 뒤에 더함)
  *   node server/admin.mjs vs-site on|off                     새 봉사자 화면 켜기·끄기 (off 면 예전 봉사자 화면)
  *   node server/admin.mjs vs-mon-import [--dry] [--add] < mon.json  수도회별 교육봉사 자료 비교·채우기 (tools/mon-xlsx-to-json.py 로 만든 JSON)
  *     비교: 이름이 같은 수도회의 교육일(첫 교육 일정)·배당물량(일정 수량 합)·주소 차이, 엑셀에만 / DB 에만 있는 수도회
@@ -350,6 +354,36 @@ switch (cmd) {
       console.log(`${user.name} (${user.login}) → ${NAME[role]}`);
     }
     for (const u of db.prepare("SELECT u.id, u.login, u.name, COALESCE(r.role, 'all') AS role FROM users u LEFT JOIN vs_roles r ON r.user_id = u.id WHERE u.volunteer = 1 AND u.vol_kind IN ('team', 'both') ORDER BY u.name, u.id").all()) console.log(`#${u.id}  ${u.login}  ${u.name}  ${NAME[u.role]}`);
+    break;
+  }
+  case "vs-thread-status": {
+    const dry = args.includes("--dry"), replace = args.includes("--replace");
+    db.exec(`CREATE TABLE IF NOT EXISTS vs_thread_status (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE SET NULL, person TEXT NOT NULL, cut TEXT NOT NULL DEFAULT '', remain TEXT NOT NULL DEFAULT '', working TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', sort INTEGER NOT NULL DEFAULT 0, updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+    const rows = JSON.parse(readFileSync(0, "utf8")).rows || [];
+    const nfc = (x) => String(x ?? "").normalize("NFC").trim();
+    const team = db.prepare("SELECT id, login, name FROM users WHERE volunteer = 1 AND vol_kind IN ('team', 'both')").all();
+    const taken = new Set(replace ? [] : db.prepare("SELECT user_id FROM vs_thread_status WHERE user_id IS NOT NULL").all().map((x) => x.user_id));
+    let sort = replace ? 0 : db.prepare("SELECT COALESCE(MAX(sort), 0) AS n FROM vs_thread_status").get().n;
+    const plan = rows.map((r) => {
+      const person = nfc(r.person), login = nfc(r.login).toLowerCase();
+      if (!person) { console.error("이름(person)이 빈 줄이 있어요."); process.exit(1); }
+      let u = null, how = "";
+      if (login) { u = team.find((x) => x.login === login); how = u ? "아이디" : `아이디 ${login} 없음`; }
+      else { const c = team.filter((x) => nfc(x.name) === person || nfc(x.name) === person.split(/\s+/)[0]); u = c.length === 1 ? c[0] : null; how = c.length === 1 ? "이름" : c.length ? `같은 이름 ${c.length}명` : "계정 못 찾음"; }
+      if (u && taken.has(u.id)) { how = "이미 다른 줄에 이어진 계정"; u = null; }
+      if (u) taken.add(u.id);
+      return { person, user: u, how, v: [nfc(r.cut).slice(0, 100), nfc(r.remain).slice(0, 100), nfc(r.working).slice(0, 100), nfc(r.note).slice(0, 300)] };
+    });
+    for (const [i, p] of plan.entries()) console.log(`${i + 1}. ${p.person} → ${p.user ? `${p.user.login} (#${p.user.id})` : "계정 없이"} [${p.how}]`);
+    console.log(`줄 ${plan.length}개 · 계정 이음 ${plan.filter((p) => p.user).length} · 이름만 ${plan.filter((p) => !p.user).length}${replace ? " · 지금 줄 모두 지우고 넣음" : ""}${dry ? " (--dry: 넣지 않음)" : ""}`);
+    if (!dry) {
+      db.exec("BEGIN");
+      if (replace) db.exec("DELETE FROM vs_thread_status");
+      const ins = db.prepare("INSERT INTO vs_thread_status (user_id, person, cut, remain, working, note, sort) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      for (const p of plan) ins.run(p.user?.id ?? null, p.person, ...p.v, ++sort);
+      db.exec("COMMIT");
+      console.log("넣었어요.");
+    }
     break;
   }
   case "vs-mon-import": {
