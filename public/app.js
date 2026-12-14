@@ -666,14 +666,22 @@
     return r.task;
   }
 
-  /* ---------- 첫 화면(로그인 화면) 기도 소리: 기본은 켜짐, 맨 위 막대에서 켜기/끄기·소리 크기 (이 기기에 기억) ---------- */
-  // 휴대폰·대부분 브라우저는 들어오자마자 소리를 내는 것을 막음 → 막히면 화면을 처음 누를 때(손을 뗄 때) 시작. 로그인해서 첫 화면을 떠나면 멈춤
+  /* ---------- 홈 화면 기도 소리: 기본은 켜짐, 홈 맨 위 막대에서 켜기/끄기·소리 크기 (이 기기에 기억) ---------- */
+  // 로그인한 뒤(앱 자동 로그인 포함) 처음 보이는 홈 화면에서만. 로그인 화면은 조용함. 다른 메뉴로 가면 멈추고 그 뒤로는 다시 안 나옴
+  // 로그인 버튼을 누를 때 소리를 미리 깨워 둠(prime) → 홈에 들어가자마자 나옴
+  // 휴대폰·대부분 브라우저는 들어오자마자 소리를 내는 것을 막음 → 막히면 화면을 처음 누를 때(손을 뗄 때) 시작
   // 아이폰은 웹에서 audio.volume 을 바꿀 수 없음 → 그때만 Web Audio 의 소리 크기(gain)로 조절
   const prayer = (() => {
     let audio = null, waiting = false, ctx = null, gain = null;
     const on = () => store.get("ps.prayer", "on") !== "off";
     const vol = () => { const v = Number(store.get("ps.prayerVol", "80")); return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 80; };
     const onAuth = () => !!app.querySelector(".auth");
+    // 로그인 뒤 처음 보이는 화면(홈): 그 주소에 있는 동안만. 처음 1.5초 안의 주소 바뀜(#/today 등으로 옮겨 가기)은 같은 홈으로 봄
+    let home = null; // { hash, at, done, bar }
+    const mainEl = () => document.getElementById("main");
+    const onHome = () => !!(home && !home.done && !onAuth() && mainEl() && location.hash === home.hash);
+    const active = () => onHome();
+    let primed = false;
     const volumeFixed = (() => { try { const t = new Audio(); t.volume = 0.5; return t.volume !== 0.5; } catch { return true; } })();
     const bars = new Set();
     function paint() {
@@ -721,16 +729,16 @@
     function disarm() { waiting = false; GESTURES.forEach((ev) => document.removeEventListener(ev, unlock, true)); }
     function unlock(e) {
       if (e?.target?.closest?.(".prayer-bar")) return; // 막대는 막대에서 따로 처리
-      if (!on() || !onAuth()) return disarm();
+      if (!on() || !active()) return disarm();
       if (audio && !audio.paused && (!ctx || ctx.state === "running")) return disarm();
       iosGain();
       el().play().then(() => { disarm(); paint(); }, () => {});
     }
     function play(gesture) {
-      if (!on() || !onAuth()) return;
+      if (!on() || !active()) return;
       if (gesture) iosGain();
       // 아이폰은 손길 없이 재생해도 막히므로 처음 시도는 건너뛰고 손길을 기다림 (소리 없는 재생 방지)
-      if (!gesture && volumeFixed) return arm();
+      if (!gesture && volumeFixed && !primed) return arm();
       el().play().then(paint, arm);
     }
     function arm() {
@@ -738,11 +746,37 @@
       waiting = true; paint();
       GESTURES.forEach((ev) => document.addEventListener(ev, unlock, true));
     }
+    // 로그인 버튼을 누른 순간(손길 안)에 소리를 잠깐 소리 없이 틀었다 멈춰, 홈에서 바로 나오게 함 (아이폰 포함)
+    function prime() {
+      if (!on()) return;
+      try {
+        iosGain();
+        const a = el();
+        a.muted = true;
+        a.play().then(() => { if (!active()) { a.pause(); a.currentTime = 0; } a.muted = false; primed = true; }, () => { a.muted = false; });
+      } catch { /* 소리 준비 실패는 무시 */ }
+    }
     function stop() { if (audio && !audio.paused) audio.pause(); paint(); }
-    // 첫 화면을 떠나면(로그인 후 화면) 멈춤
-    new MutationObserver(() => { if (!onAuth()) stop(); }).observe(app, { childList: true });
+    // 화면이 바뀔 때마다: 로그인 화면이면 그대로, 홈이면 막대를 맨 위에 두고, 홈을 떠나면 멈춤 (불러오는 중 화면은 건너뜀)
+    let queued = false;
+    function check() {
+      queued = false;
+      if (onAuth()) { home = null; return; }
+      const m = mainEl();
+      if (!m) return; // 불러오는 중
+      if (!home) home = { hash: location.hash, at: Date.now(), done: false, bar: null };
+      if (home.done) return;
+      if (location.hash !== home.hash) {
+        if (Date.now() - home.at < 1500) home.hash = location.hash; // 첫 화면으로 옮겨 가는 중
+        else { home.done = true; disarm(); stop(); home.bar?.remove(); return; }
+      }
+      if (!home.bar) { home.bar = bar(true); }
+      if (m.firstChild !== home.bar) m.prepend(home.bar);
+    }
+    new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(check); } }).observe(app, { childList: true, subtree: true });
+    window.addEventListener("hashchange", () => { if (!queued) { queued = true; requestAnimationFrame(check); } });
     // 맨 위 막대: [🔊 기도 소리 켜짐] ──●── 80%
-    function bar() {
+    function bar(inline) {
       const toggle = h("button", { type: "button", class: "prayer-bar__toggle", title: "기도 소리 켜기/끄기" }, [
         h("span", { class: "prayer-bar__ic", "aria-hidden": "true" }), h("span", { text: "기도 소리 " }), h("span", { class: "prayer-bar__text" })
       ]);
@@ -758,7 +792,7 @@
         if (on() && audio?.paused) play(true); // 소리를 키면서 아직 안 나면 시작
         paint();
       });
-      const b = h("div", { class: "prayer-bar", role: "group", "aria-label": "첫 화면 기도 소리" }, [
+      const b = h("div", { class: "prayer-bar" + (inline ? " prayer-bar--inline" : ""), role: "group", "aria-label": "첫 화면 기도 소리" }, [
         toggle,
         h("span", { class: "prayer-bar__slider" }, [h("span", { class: "prayer-bar__lo", "aria-hidden": "true", text: "🔈" }), range, h("span", { class: "prayer-bar__pct" })]),
         h("p", { class: "prayer-bar__hint", text: "화면을 한 번 누르면 기도 소리가 나와요" })
@@ -767,7 +801,7 @@
       setTimeout(() => { paint(); play(false); }, 0);
       return b;
     }
-    return { bar };
+    return { prime };
   })();
 
   /* ---------- 로그인: 직원·봉사자를 먼저 고르고, 고른 쪽 입력 화면으로 (마지막 선택은 기억) ---------- */
@@ -820,6 +854,7 @@
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       if (!login.value.trim() || !pw.value) return showError(err, "아이디와 비밀번호를 적어 주세요.");
+      prayer.prime(); // 홈 기도 소리 미리 깨우기 (누른 순간이어야 휴대폰이 허락함)
       busy(submit, async () => {
         try {
           const r = await api("/login", { method: "POST", body: { login: login.value, password: pw.value, as: mode, remember: auto.checked } });
@@ -839,7 +874,7 @@
         }
       });
     });
-    app.replaceChildren(h("main", { class: "auth" }, [prayer.bar(), form]));
+    app.replaceChildren(h("main", { class: "auth" }, form));
     (keepId || savedId ? pw : login).focus();
   }
   function renderLoginChoice(message) {
@@ -851,14 +886,14 @@
     ]);
     const err = errorLine();
     if (message) showError(err, message);
-    app.replaceChildren(h("main", { class: "auth" }, [prayer.bar(), h("div", { class: "auth__card stack" }, [
+    app.replaceChildren(h("main", { class: "auth" }, h("div", { class: "auth__card stack" }, [
       authBrand(),
       h("h1", { class: "auth__title", text: "어느 쪽으로 로그인할까요?" }),
       err, pick("staff"), pick("volunteer"), pick("team"),
       h("p", { class: "auth__foot", text: "계정이 없거나 비밀번호를 잊었다면 관리자에게 문의해 주세요." }),
       // 앱 설치 안내 (앱으로 열었으면 숨김)
       isStandalone() ? null : h("p", { class: "auth__foot auth__app" }, isIos() ? "아이폰·아이패드: 사파리 '공유 → 홈 화면에 추가'로 앱처럼 쓸 수 있어요." : [h("a", { class: "link-btn", href: "/download/pschedule.apk", download: "wyd-rosary-volunteer.apk", text: "안드로이드 앱(APK) 내려받기" }), " · 아이폰·아이패드는 사파리 '공유 → 홈 화면에 추가'"])
-    ])]));
+    ])));
   }
 
   function passwordForm(onDone, forced) {

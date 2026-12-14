@@ -276,8 +276,7 @@ td > .badge:first-child { margin-left: 0; }
 .auth__pick-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .auth__pick > .ic { flex: none; }
 .auth__foot { margin: 4px 0 0; font-size: 13px; color: var(--muted); text-align: center; }
-/* 첫 화면 맨 위 기도 소리 막대: 켜기/끄기 + 소리 크기 */
-.auth { padding-top: calc(76px + env(safe-area-inset-top)); }
+/* 홈 화면 맨 위 기도 소리 막대: 켜기/끄기 + 소리 크기 */
 .prayer-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; background: var(--surface); border-bottom: 1px solid var(--line); box-shadow: var(--shadow); }
 .prayer-bar__toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .prayer-bar__toggle.is-on { color: var(--ink); border-color: var(--primary); background: var(--primary-soft); }
@@ -286,6 +285,7 @@ td > .badge:first-child { margin-left: 0; }
 .prayer-bar__vol { width: min(46vw, 200px); accent-color: var(--primary); }
 .prayer-bar__pct { min-width: 3.2em; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .prayer-bar__hint { flex-basis: 100%; margin: 0; text-align: center; font-size: 12px; color: var(--muted); }
+.prayer-bar--inline { position: static; z-index: auto; padding: 8px 12px; border: 1px solid var(--line); border-radius: 14px; box-shadow: none; }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 17px; letter-spacing: -.01em; text-decoration: none; }
 .brand img { width: 24px; height: 24px; }
 .brand--lg { font-size: 24px; }
