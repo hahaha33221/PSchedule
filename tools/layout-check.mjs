@@ -426,7 +426,7 @@ if (!ROLE || ROLE.startsWith("vs")) {
   for (const [d, k, t] of [[0, "edu", "묵주 교육 (아주 긴 제목의 시험 교육 일정 이름이 좁은 칸에서 잘리는지)"], [3, "thread", "실 자르기"], [4, "inspect", "검수 봉사"]]) await post("/vs/events", { date: day(d), kind: k, title: t, detail: "10:00~12:00\n인원 10명\n준비물: 가위, 실" }, A);
   await post("/vs/supply", { date: day(-1), person: "봉사자 긴 이름 시험", skeins: 12345, note: "택배로 받음 아주 긴 비고 글자 시험" }, A);
   // 개별 실봉사 현황표: 팀 봉사자(lc-team) 줄 + 이름만 줄 (값은 글)
-  await post("/vs/thread-status", { userId: ids.team, person: "봉사자 긴 이름 시험 세례명", cut: "3100", remain: "111타래", working: "작업중 10타래", note: "아주 긴 비고 글자가 좁은 칸에서 잘리는지 시험" }, A);
+  await post("/vs/thread-status", { userId: ids.team, person: "봉사자 긴 이름 시험 세례명", state: "collect", cutWork: 1200, yarnWork: 111, cutLogs: [{ date: day(-5), qty: 100 }, { date: day(-1), qty: 2400 }], yarnLogs: [{ date: day(-9), qty: 150 }], note: "아주 긴 비고 글자가 좁은 칸에서 잘리는지 시험" }, A);
   await post("/vs/thread-status", { person: "계정없는 봉사자 안나", cut: "336 (수거완료)", remain: "수거완료" }, A);
   // 일정 구분 '기타(직접입력)': 캘린더 칩·그날 창에 적은 구분 이름
   await post("/vs/events", { date: day(1), kind: "etc", kindName: "봉헌회", title: "성탄 봉헌", detail: "10:00 소성당" }, A);
@@ -461,7 +461,7 @@ if (!ROLE || ROLE.startsWith("vs")) {
   if (got !== "403,403,403,403,200,200,200,403,403,200") note("vs API 권한", 0, [got]);
   const edu = await call("/vs/edu", "GET", null, V);
   if (JSON.stringify(edu).match(/02-0000-0000|담당자 시험 이름/)) note("vs 연락처", 0, ["수도회 연락처가 응답에 있어요"]);
-  const VS = ["vs", "vs/edu/cal", "vs/edu/photos", "vs/edu/mon", "vs/thread/rule", "vs/thread/supply", "vs/thread/cut", "vs/thread/defect", "vs/thread/talk", "vs/inspect/need", "vs/inspect/cal", "vs/inspect/result", "vs/inspect/rule", "vs/inspect/records", "vs/inspect/ship", "vs/inspect/hand", "vs/comm/notice", "vs/comm/opinion", "vs/comm/mon"];
+  const VS = ["vs", "vs/edu/photos", "vs/edu/mon", "vs/thread/rule", "vs/thread/supply", "vs/thread/cut", "vs/thread/defect", "vs/thread/talk", "vs/inspect/need", "vs/inspect/cal", "vs/inspect/result", "vs/inspect/rule", "vs/inspect/records", "vs/inspect/ship", "vs/inspect/hand", "vs/comm/notice", "vs/comm/opinion", "vs/comm/mon", "vs/comm/thanks"];
   for (const [role, label] of [["leader", "vsadmin"], ["team", "vs"], ["admin", "vsstaff"]]) {
     if (ROLE && ROLE !== label) continue;
     await cdp("Page.navigate", { url: `${B}/manifest.webmanifest` }); await sleep(150);
@@ -491,8 +491,6 @@ if (!ROLE || ROLE.startsWith("vs")) {
             q.value = String(n + 1); q.dispatchEvent(new Event("input")); r.push(w.hidden === false && w.textContent === "들어온 묵주 수량보다 커요"); q.value = String(n); q.dispatchEvent(new Event("input")); r.push(w.hidden === true);
             const b = dl.querySelector(".dialog__body"); r.push(b.scrollWidth <= b.clientWidth + 1 && dl.getBoundingClientRect().right <= innerWidth + 1); dl.close(); return r.join("/"); })()`);
           if (o !== "true/true/true/true/true/true") note(`${label} vs 검수 일정 창`, w, [o]); }
-        if (path === "vs/edu/cal") { const o = await ev(`(async () => { [...document.querySelectorAll(".vs-months__btn")].find((b) => b.textContent === "9월").click(); await new Promise((r) => setTimeout(r, 200)); document.querySelector(".vs-cal__cell[data-date='2026-09-06']")?.click(); await new Promise((r) => setTimeout(r, 1200)); const dt = document.querySelector("dialog[open] .vs-daym"); const im = [...(dt?.querySelectorAll(".vs-visit img") || [])]; const o = [document.querySelector(".vs-cal__ym").textContent, !!dt && dt.textContent.includes("지난교육봉사자"), !!dt && dt.textContent.includes("지난 교육 결과 메모"), im.length > 0 && im.every((i) => i.naturalWidth > 0)].join("/"); document.querySelector("dialog[open]")?.close(); return o; })()`);
-          if (o !== "2026년 9월/true/true/true") note(`${label} vs 9월 지난 교육`, w, [o]); }
         // 홈 (위에서부터) 다가오는 검수 일정 → 캘린더(검수·택배 칩, 오늘의 검수 카드·택배 목록) → 검수 현황 → 택배 현황
         if (path === "vs" && role === "leader") { const o = await ev(`(() => { const t = [...document.querySelectorAll(".vs-card")].map((e) => e.querySelector(".vs-head__title")?.textContent.trim()); return [t.map((x) => x?.replace(/^내 프로필.*/, "내 프로필")).join(","), !!document.querySelector(".vs-cal__ev--inspect"), !!document.querySelector(".vs-cal__ev--ship .vs-cal__in"), ...(() => { document.querySelector(".vs-cal__cell.is-today").click(); const dl = document.querySelector("dialog[open] .vs-daym"); const r = [!!dl?.querySelector(".vs-scard"), !!dl?.querySelector(".vs-ships--day .vs-ship__btn")]; dl?.querySelector(".vs-ship__btn")?.click(); r.push(!!document.querySelector("dialog[open] .vs-shipm")); document.querySelector("dialog[open]")?.close(); document.querySelector(".vs-cal__ev--ship")?.closest(".vs-cal__cell") && document.querySelector(".vs-ships .vs-ship__btn")?.click(); r.push(!!document.querySelector("dialog[open] .vs-shipm")); document.querySelector("dialog[open]")?.close(); return r; })()].join("/"); })()`);
           if (o !== "내 프로필,다가오는 검수 일정,캘린더,택배 현황/true/true/true/true/true/true") note(`${label} vs 홈 구성`, w, [o]); }
@@ -528,17 +526,30 @@ if (!ROLE || ROLE.startsWith("vs")) {
             const r = [[...k.options].map((o) => o.text).join(","), fld("구분 이름").hidden, /^\\d+\\/\\d+\\([일월화수목금토]\\)$/.test(fld("날짜").querySelector(".vs-wd").textContent)];
             k.value = "etc"; k.dispatchEvent(new Event("change", { bubbles: true })); await s(50); r.push(!fld("구분 이름").hidden && fld("구분 이름").querySelector("input").required); dl.close();
             r.push([...document.querySelectorAll(".vs-cal__ev--etc")].some((e) => e.textContent.includes("봉헌회 성탄 봉헌"))); return r.join("/"); })()`);
-          if (o !== "교육,실,검수,기타(직접입력)/true/true/true/true") note(`${label} vs 일정 추가 기타`, w, [o]); }
+          if (o !== "교육,실,기타(직접입력)/true/true/true/true") note(`${label} vs 일정 추가 기타`, w, [o]); }
         // 검수 일정 만들기 창: 검수 전용(종류 고르기 없음), 날짜 옆 요일
         if (path === "vs/inspect/cal" && role === "leader") { const o = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); [...document.querySelectorAll("button")].find((b) => b.textContent.startsWith("+ 검수 일정"))?.click(); await s(300);
             const dl = document.querySelector("dialog[open]"), labels = [...dl.querySelectorAll(".field__label")].map((l) => l.firstChild?.textContent || ""), wd = dl.querySelector(".vs-wd")?.textContent || ""; dl.close();
             return [document.getElementById("dialog-title").textContent, labels.some((l) => l.includes("종류")), /^\\d+\\/\\d+\\(/.test(wd)].join("/"); })()`);
           if (o !== "검수 일정 만들기/false/true") note(`${label} vs 검수 일정 창 요일`, w, [o]); }
-        // 개별 실봉사 현황표: No/이름(세례명)/자른실/남은실/작업중/비고, 관리자 목록은 줄마다 ↑↓·고치기·지우기, 봉사자는 자기 줄만 '내 줄 고치기'
-        if (path === "vs/thread/cut") { const o = await ev(`(() => { const th = [...document.querySelectorAll("main .vs-table th")].map((e) => e.textContent).filter(Boolean).join(","), rows = document.querySelectorAll("main .vs-table tbody tr").length;
-            return [document.querySelector("main .vs-head__title")?.textContent, th, rows, document.querySelectorAll("main .vs-mv").length, [...document.querySelectorAll("main button")].filter((b) => b.textContent === "내 줄 고치기").length, document.querySelectorAll("main tr.is-mine").length].join("/"); })()`);
-          const want = { leader: "개별 실봉사/No,이름(세례명),자른실,남은실,작업중,비고/2/4/0/0", team: "개별 실봉사/No,이름(세례명),자른실,남은실,작업중,비고/2/0/1/1", admin: "개별 실봉사/No,이름(세례명),자른실,남은실,작업중,비고/2/0/0/0" }[role];
+        // 개별 실봉사: 관리자 목록은 작업현황 표(봉사자|자른실|남은실, 줄을 누르면 고치기 창), 일반 봉사자는 '봉사자' 한 열 명단만(숫자·고치기 없음)
+        if (path === "vs/thread/cut") { const o = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)), th = [...document.querySelectorAll("main .vs-table th, main .vs-names th")].map((e) => e.textContent).filter(Boolean).join(","), rows = document.querySelectorAll("main .vs-table tbody tr, main .vs-names tbody tr").length;
+            const r = [document.querySelector("main .vs-head__title")?.textContent, th, rows, document.querySelectorAll("main .vs-mv").length, document.querySelectorAll("main tr.vs-tr-btn").length, /\\d/.test(document.querySelector("main .vs-table tbody, main .vs-names tbody")?.textContent || "")];
+            const tr = document.querySelector("main tr.vs-tr-btn"); if (tr) { tr.click(); await s(300); const dl = document.querySelector("dialog[open]"), sum = [...dl.querySelectorAll(".vs-th-sum")].map((e) => e.textContent);
+              r.push(document.getElementById("dialog-title").textContent, [...dl.querySelectorAll(".vs-th-state__b")].map((b) => b.textContent + (b.classList.contains("is-on") ? "*" : "")).join(","), sum.join(","), dl.querySelectorAll(".vs-th-log").length);
+              const q = dl.querySelector(".vs-th-log input[type=number]"); q.value = "200"; q.dispatchEvent(new Event("input", { bubbles: true })); r.push(dl.querySelector(".vs-th-sum").textContent);
+              const b = dl.querySelector(".dialog__body") || dl; r.push(b.scrollWidth <= b.clientWidth + 1); dl.close(); }
+            return r.join("/"); })()`);
+          const want = role === "leader" ? "개별 실봉사/봉사자,자른실,남은실/2/4/2/true/개별 실봉사 고치기/작업중,수거중*,미진행/2,500개,150타래/3/2,600개/true" : "개별 실봉사/봉사자/2/0/0/false";
           if (o !== want) note(`${label} vs 개별 실봉사`, w, [o]); }
+        // 감사카드: 조각 = 팀 봉사자 계정, 내 조각 → 내 감사카드(이미지 저장하기), 다른 조각 → '내 카드만 볼 수 있어요.😊', 정렬 바꾸기
+        if (path === "vs/comm/thanks") { const o = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)), P = () => [...document.querySelectorAll("main .vs-pz")];
+            const n = P().length, first = P()[0]?.querySelector("b")?.textContent, mine = document.querySelector("main .vs-pz.is-mine"), other = P().find((p) => !p.classList.contains("is-mine")), r = [n >= 2, first];
+            other.click(); await s(200); let dl = document.querySelector("dialog[open]"); r.push(dl?.querySelector(".vs-tc-only")?.textContent); dl?.close(); await s(50);
+            if (mine) { mine.click(); await s(250); dl = document.querySelector("dialog[open]"); r.push(!!dl.querySelector(".vs-tcard svg"), dl.querySelector(".vs-tcard svg text:nth-of-type(2)")?.textContent.endsWith("님"), [...dl.querySelectorAll("button")].some((b) => b.textContent === "이미지 저장하기"), dl.getBoundingClientRect().right <= innerWidth + 1); dl.close(); } else r.push("내 조각 없음");
+            [...document.querySelectorAll("main button")].find((b) => b.classList.contains("vs-tc-sort"))?.click(); await s(150); r.push(P()[0]?.querySelector("b")?.textContent === n + "."); [...document.querySelectorAll("main button")].find((b) => b.classList.contains("vs-tc-sort"))?.click(); await s(100);
+            const g = document.querySelector("main .vs-pz-grid"); r.push(g.getBoundingClientRect().right <= document.querySelector("main .vs-card, main section")?.getBoundingClientRect().right + 1 && P().every((p) => [...p.children].every((c) => { const r = c.getBoundingClientRect(), q = p.getBoundingClientRect(); return r.left >= q.left - 1 && r.right <= q.right + 1; }))); return r.join("/"); })()`);
+          if (o !== (role === "admin" ? "true/1./내 카드만 볼 수 있어요.😊/내 조각 없음/true/true" : "true/1./내 카드만 볼 수 있어요.😊/true/true/true/true/true/true")) note(`${label} vs 감사카드`, w, [o]); }
         // 택배 입출고 목록보기: [나간|들어온|전체] · 필터링 칩 7개(여러 개) · 찾기 · 날짜 오름/내림 · 휴대폰 찾기 칸 16px
         if (path === "vs/inspect/ship" && role === "leader") { const o = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)), B = (t) => [...document.querySelectorAll("main button")].find((b) => b.textContent.trim() === t);
             B("목록보기")?.click(); await s(200); const rows = () => document.querySelectorAll("main .vs-tr-btn").length, all = rows();
@@ -553,7 +564,9 @@ if (!ROLE || ROLE.startsWith("vs")) {
             const fs = parseFloat(getComputedStyle(document.querySelector(".vs-shipf__q")).fontSize);
             // 캘린더 보기: [나간|들어온] 전환, 칸에 그 구분 건수만
             B("캘린더 보기").click(); await s(250); const cal = !!document.querySelector("main .vs-cal"); B("들어온 택배").click(); await s(200);
-            const chipT = [...document.querySelectorAll("main .vs-cal__ev--ship")].map((e) => e.textContent).join(" "), onlyIn = chipT.includes("들어옴") && !chipT.includes("나감");
+            const chipT = [...document.querySelectorAll("main .vs-cal__ev--ship")].map((e) => e.textContent).join(" "), onlyIn0 = chipT.includes("들어옴") && !chipT.includes("나감");
+            // 캘린더 보기에도 '전체': 들어옴·나감이 같이 보임
+            B("전체")?.click(); await s(200); const allT = [...document.querySelectorAll("main .vs-cal__ev--ship")].map((e) => e.textContent).join(" "), onlyIn = onlyIn0 && allT.includes("들어옴") && allT.includes("나감");
             B("나간 택배").click(); await s(100); B("목록보기").click(); await s(150);
             // 택배 추가 창: 내용 = 구분에 따라 목록이 바뀜
             B("+ 택배 추가").click(); await s(300); const d = document.querySelector("dialog[open]"), sels = [...d.querySelectorAll("select")], dir = sels[0], ct = sels.find((x) => [...x.options].some((o) => o.text === "실타래"));
@@ -569,7 +582,7 @@ if (!ROLE || ROLE.startsWith("vs")) {
         // 휴대폰: 아래 고정 탭바 5개(홈·교육·실·검수·소통), 표는 카드(머리글 숨김). 넓은 화면: 위 탭(고정 아님). 보기만 하는 봉사자에게는 입력·고치기·지우기 단추가 없음
         const m = await ev(`(() => { const n = document.querySelector(".vs-nav"), cs = n && getComputedStyle(n), L = [...document.querySelectorAll(".vs-nav__link")].filter((e) => e.getClientRects().length).map((e) => e.innerText.trim());
           const heads = [...document.querySelectorAll(".vs-table thead")].filter((e) => e.getClientRects().length).length;
-          const edit = [...document.querySelectorAll("main button")].filter((b) => b.getClientRects().length && /추가|올리기$|고치기|지우기|만들기|결과 입력/.test(b.textContent) && !b.closest(".vs-write") && !(${role === "team"} && b.classList.contains("vs-up")) && b.textContent !== "내 줄 고치기").length; // 교육 사진 올리기는 팀 봉사자 누구나, 개별 실봉사 자기 줄 고치기도
+          const edit = [...document.querySelectorAll("main button")].filter((b) => b.getClientRects().length && /추가|올리기$|고치기|지우기|만들기|결과 입력/.test(b.textContent) && !b.closest(".vs-write") && !(${role === "team"} && b.classList.contains("vs-up"))).length; // 교육 사진 올리기는 팀 봉사자 누구나
           const title = document.querySelector(".vs-top__brand")?.innerText.trim();
           return { fixed: cs?.position === "fixed", bottom: n ? Math.round(innerHeight - n.getBoundingClientRect().bottom) : -1, links: L.join(","), heads, edit, title }; })()`);
         if (w < 768 && (!m.fixed || m.bottom > 1 || m.links !== "홈,교육,실,검수,소통")) bad.push(`아래 탭바 ${m.fixed ? "" : "고정 아님 "}${m.links}`);
@@ -586,13 +599,19 @@ if (!ROLE || ROLE.startsWith("vs")) {
         note(key, w, bad);
         await shot(`${label}-${path.replace(/\//g, "_")}-${w}`);
         // 퍼즐 조각을 누르면 수도회 창 (수도회명·다녀온 날짜·사람·사진, 자세히 접기)
-        if (path === "vs/edu/mon") { const r = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); const p = [...document.querySelectorAll("button.vs-piece")].find((b) => b.title.endsWith(" " + ${JSON.stringify(MIDNAME)})) || document.querySelector("button.vs-piece"); if (!p) return "조각 없음"; p.focus(); p.click(); await s(900); const d = document.querySelector("dialog[open]"); if (!d) return "창 없음"; const imgs = [...d.querySelectorAll("img")]; return [d.querySelector("dt")?.textContent, !!d.querySelector("details.vs-monm__more"), imgs.length, imgs.filter((i) => i.naturalWidth).length, d.textContent.includes("지난교육봉사자"), d.textContent.includes("지난 교육 결과 메모")].join("/"); })()`);
-          dialogs++; if (!/^다녀온 날짜\/true\/([3-9]|\d\d+)\/\1\/true\/true$/.test(r)) note(`${label} vs 퍼즐 창`, w, [r]); else note(`${label} vs 퍼즐 창`, w, await ev(FIND)); await shot(`${label}-vs_edu_mon-${w}-창`); await ev(`document.querySelector("dialog[open]")?.close(); 1`); }
+        if (path === "vs/edu/mon") { const r = await ev(`(async () => { const s = (ms) => new Promise((r) => setTimeout(r, ms)); const p = [...document.querySelectorAll("button.vs-piece")].find((b) => b.title.endsWith(" " + ${JSON.stringify(MIDNAME)})) || document.querySelector("button.vs-piece"); if (!p) return "조각 없음"; p.focus(); p.click(); await s(900); const d = document.querySelector("dialog[open]"); if (!d) return "창 없음"; const imgs = [...d.querySelectorAll("img")]; return [d.querySelector("dt")?.textContent, !!d.querySelector("details.vs-monm__more"), imgs.length, imgs.filter((i) => i.naturalWidth).length, d.textContent.includes("지난교육봉사자"), d.textContent.includes("지난 교육 결과 메모"), ![...d.querySelectorAll("button")].some((b) => /사진 올리기/.test(b.textContent))].join("/"); })()`);
+          dialogs++; if (!/^다녀온 날짜\/true\/([3-9]|\d\d+)\/\1\/true\/true\/true$/.test(r)) note(`${label} vs 퍼즐 창`, w, [r]); else note(`${label} vs 퍼즐 창`, w, await ev(FIND)); await shot(`${label}-vs_edu_mon-${w}-창`); await ev(`document.querySelector("dialog[open]")?.close(); 1`); }
         // 캘린더 날짜 창 · 택배 창: 넘침 확인 + 스크린숏 (홈 = 오늘, 교육 캘린더 = 9/6 지난 교육, 택배 입출고 = 첫 행)
         { const open = { vs: `document.querySelector(".vs-cal__cell.is-today")?.click()`, "vs/edu/cal": `document.querySelector(".vs-cal__cell[data-date='2026-09-06']")?.click()`, "vs/inspect/ship": `document.querySelector(".vs-tr-btn")?.click()` }[path];
           if (open) { await ev(`${open}; 1`); await sleep(900); dialogs++; note(`${label} vs ${path} 창`, w, await ev(FIND)); await shot(`${label}-${path.replace(/\//g, "_")}-${w}-창`);
             if (path === "vs") { await ev(`document.querySelector("dialog[open] .vs-ship__btn")?.click(); 1`); await sleep(300); dialogs++; note(`${label} vs 택배 창`, w, await ev(FIND)); await shot(`${label}-vs-${w}-택배창`); }
             await ev(`document.querySelector("dialog[open]")?.close(); 1`); } }
+        // 교육 캘린더 탭은 없앰(2026-12-14) → 지난 교육 일정 창은 홈 캘린더에서 확인 (본 뒤 이번 달로 되돌림)
+        if (path === "vs") { const o = await ev(`(async () => { [...document.querySelectorAll(".vs-months__btn")].find((b) => b.textContent === "9월").click(); await new Promise((r) => setTimeout(r, 200)); document.querySelector(".vs-cal__cell[data-date='2026-09-06']")?.click(); await new Promise((r) => setTimeout(r, 1200)); const dt = document.querySelector("dialog[open] .vs-daym"); const im = [...(dt?.querySelectorAll(".vs-visit img") || [])]; const o = [document.querySelector(".vs-cal__ym").textContent, !!dt && dt.textContent.includes("지난교육봉사자"), !!dt && dt.textContent.includes("지난 교육 결과 메모"), im.length > 0 && im.every((i) => i.naturalWidth > 0)].join("/"); document.querySelector("dialog[open]")?.close(); return o; })()`);
+          if (o !== "2026년 9월/true/true/true") note(`${label} vs 9월 지난 교육`, w, [o]); await ev(`document.querySelector("dialog[open]")?.close(); [...document.querySelectorAll(".vs-months__btn")].find((b) => b.textContent === (new Date().getMonth() + 1) + "월")?.click(); 1`); await sleep(200); }
+        // 교육: 탭은 [교육 사진 | 수도회별 교육봉사], 예전 주소 #/vs/edu/cal 은 교육 사진으로
+        if (path === "vs/edu/photos") { const o = await ev(`(async () => { const t = [...document.querySelectorAll(".vs-subs a, .vs-subs button, nav a")].map((a) => a.textContent.trim()).filter((x) => /교육/.test(x)); location.hash = "#/vs/edu/cal"; await new Promise((r) => setTimeout(r, 900)); const ttl = document.querySelector("main .vs-head__title")?.textContent; location.hash = "#/vs/edu/photos"; await new Promise((r) => setTimeout(r, 700)); return [t.includes("교육 캘린더"), ttl].join("/"); })()`);
+          if (o !== "false/교육 사진") note(`${label} vs 교육 탭`, w, [o]); }
         // 관리자: 입력 창을 열어 보기 (저장하지 않음)
         if (role === "leader") {
           const n = await ev(`(window.__t = [...document.querySelectorAll("main button")].filter((b) => b.getClientRects().length && /^\\+ |^고치기$|^결과 입력하기$|^일정 만들기$/.test(b.textContent.trim())).slice(0, 3)).length`);

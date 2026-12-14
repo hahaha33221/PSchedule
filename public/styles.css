@@ -2900,3 +2900,49 @@ button.vs-piece:focus-visible path { stroke: #1864ab; stroke-width: 5; }
 .vs-table tr.is-mine td { background: #f3fbe9; }
 .vs-mv { min-width: 34px; padding-inline: 6px; }
 .vs-table td.vs-td-act:has(> .vs-row-act:empty) { display: none; }
+
+/* 개별 실봉사 (2026-12-14): 표의 진행상태 띠, 고치기 창의 진행상태 3단추·작업중/합계·이력 줄 */
+.vs-th-who { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.vs-th-st { padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #eef3e6; color: #4b5a3d; }
+.vs-th-st--work { background: #dff0cf; color: #2f6a1f; }
+.vs-th-st--collect { background: #fde8cf; color: #8a4b0c; }
+.vs-th-st--idle { background: #eceae6; color: #5f5a52; }
+.vs-th-cell { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.vs-th-cell small { font-size: 12px; color: var(--muted, #6b7280); font-weight: 400; }
+.vs-th-old { margin: 0; padding: 8px 10px; border-radius: 10px; background: #f6f4ea; font-size: 13px; }
+.vs-th-state { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.vs-th-state__b { min-height: 44px; border-radius: 10px; border: 1.5px solid #b7d297; background: #fff; font: inherit; font-weight: 600; color: #2f3a26; cursor: pointer; }
+.vs-th-state__b.is-on { background: #8fcb6e; border-color: #8fcb6e; color: #10300a; }
+.vs-th-box { display: grid; gap: 10px; padding: 12px; border-radius: 12px; background: #f7faf1; border: 1px solid #e1ebd2; }
+.vs-th-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.vs-th-pair > * { display: grid; gap: 4px; font-size: 13px; color: #4b5a3d; min-width: 0; }
+.vs-th-q { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vs-th-q .input { min-width: 0; flex: 1; }
+.vs-th-q > span { flex: none; font-size: 13px; color: #4b5a3d; }
+.vs-th-sum { display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 10px; border: 1.5px solid #b7d297; background: #fff; font-weight: 700; color: #2f3a26; }
+.vs-th-loghead { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; }
+.vs-th-logs { display: grid; gap: 8px; }
+.vs-th-logs:empty { display: none; }
+.vs-th-log { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+@media (max-width: 640px) { .vs-th-box .input { font-size: 16px; } }
+
+/* 감사카드: 퍼즐 조각(조각 하나 = 봉사자 한 분, 오른쪽·아래 볼록), 카드 창, '내 카드만' 안내 */
+.vs-pz-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); overflow: hidden; border-radius: 14px; }
+.vs-pz { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; aspect-ratio: 1; min-width: 0; padding: 14px 10px; border: 0; background: var(--pz); color: #1f2a1a; font: inherit; font-size: 13.5px; line-height: 1.3; text-align: center; cursor: pointer; word-break: keep-all; overflow-wrap: anywhere; }
+.vs-pz::before, .vs-pz::after { content: ""; position: absolute; width: 24px; height: 24px; border-radius: 50%; background: var(--pz); z-index: 1; }
+.vs-pz::before { right: -11px; top: calc(50% - 12px); }
+.vs-pz::after { bottom: -11px; left: calc(50% - 12px); }
+.vs-pz > * { position: relative; z-index: 2; }
+.vs-pz b { font-size: 13px; }
+.vs-pz em { font-style: normal; font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: rgba(255, 255, 255, .8); }
+.vs-pz.is-mine { font-weight: 700; }
+.vs-pz:hover, .vs-pz:focus-visible { filter: brightness(1.06); }
+.vs-pz:focus-visible { outline: 3px solid #1f5d1f; outline-offset: -3px; z-index: 3; }
+.vs-tcard { width: min(100%, 380px); margin: 0 auto; }
+.vs-tcard svg { display: block; width: 100%; height: auto; }
+.vs-tc-only { margin: 8px 0; text-align: center; font-size: 17px; font-weight: 700; }
+.vs-names { width: 100%; border-collapse: collapse; }
+.vs-names th { padding: 10px 14px; text-align: left; font-size: 14px; color: var(--muted); border-bottom: 1.5px solid var(--line); }
+.vs-names td { padding: 11px 14px; border-bottom: 1px solid var(--line); }
+.vs-names tr:last-child td { border-bottom: 0; }
+.vs-names { display: table !important; } .vs-names thead { display: table-header-group !important; } .vs-names tbody { display: table-row-group !important; } .vs-names tr { display: table-row !important; } .vs-names th, .vs-names td { display: table-cell !important; width: auto !important; }
