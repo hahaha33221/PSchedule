@@ -4425,7 +4425,7 @@ async function api(req, res, path) {
   if (path === "/api/push/test" && method === "POST") {
     const n = db.prepare("SELECT COUNT(*) AS n FROM push_subs WHERE user_id = ?").get(user.id).n;
     if (!n) return send(res, 400, { error: "이 계정에 켜 둔 알림이 없어요." });
-    notify([user.id], "2027 WYD 묵주만들기 알림 시험", "알림이 잘 와요.", "/");
+    notify([user.id], "2027 WYD 묵주만들기 봉사자 알림 시험", "알림이 잘 와요.", "/");
     return send(res, 200, { ok: true, devices: n });
   }
   // 봉사자: 내 계정 정보·비밀번호·로그아웃과 봉사자 전용 API 만. 직원 데이터(조직도·연락처·일정 등)는 입구에서 막음
@@ -5806,7 +5806,7 @@ createServer(async (req, res) => {
     if (!e.status) console.error(e);
   }
 }).listen(PORT, () => {
-  console.log(`2027 WYD 묵주만들기 서버: http://localhost:${PORT}${STATIC_DIR ? " (정적 파일 포함)" : ""}`);
+  console.log(`2027 WYD 묵주만들기 봉사자 서버: http://localhost:${PORT}${STATIC_DIR ? " (정적 파일 포함)" : ""}`);
   try { const had = cutLedgers().cut, l = ensureCutLedger(null); if (l && !had) console.log(`[cut] 자른실 대장을 만들었어요 (id ${l.id})`); } catch (e) { console.log(`[cut] ${e.message}`); }
 });
 // 연락 후속 조치 알림: 한 시간마다 확인 (하루 한 번만 보냄)

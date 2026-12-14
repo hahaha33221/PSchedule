@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const TITLE = "2027 WYD 묵주만들기";
+  const TITLE = "2027 WYD 묵주만들기 봉사자";
   // 수도회 고정 번호 (monasteries.no): 이름·id → 번호. /api/me 와 수도회 목록에서 채움. monL(이름) = '12. 이름'
   const MON_NO = new Map();
   const setMonNos = (list) => { if (!list) return; MON_NO.clear(); for (const [id, no, name] of list) { MON_NO.set(name, no); MON_NO.set(id, no); } };
@@ -753,7 +753,7 @@
       err, pick("staff"), pick("volunteer"), pick("team"),
       h("p", { class: "auth__foot", text: "계정이 없거나 비밀번호를 잊었다면 관리자에게 문의해 주세요." }),
       // 앱 설치 안내 (앱으로 열었으면 숨김)
-      isStandalone() ? null : h("p", { class: "auth__foot auth__app" }, isIos() ? "아이폰·아이패드: 사파리 '공유 → 홈 화면에 추가'로 앱처럼 쓸 수 있어요." : [h("a", { class: "link-btn", href: "/download/pschedule.apk", download: "pschedule.apk", text: "안드로이드 앱(APK) 내려받기" }), " · 아이폰·아이패드는 사파리 '공유 → 홈 화면에 추가'"])
+      isStandalone() ? null : h("p", { class: "auth__foot auth__app" }, isIos() ? "아이폰·아이패드: 사파리 '공유 → 홈 화면에 추가'로 앱처럼 쓸 수 있어요." : [h("a", { class: "link-btn", href: "/download/pschedule.apk", download: "wyd-rosary-volunteer.apk", text: "안드로이드 앱(APK) 내려받기" }), " · 아이폰·아이패드는 사파리 '공유 → 홈 화면에 추가'"])
     ])));
   }
 
@@ -1218,7 +1218,7 @@
     // 관리자 전용 화면: 맨 위 주황 줄
     fill(layout.main, ADMIN_PAGES.has(name) ? h("div", { class: "admin-bar", "aria-hidden": "true" }) : null, bar, content);
   }
-  // 불러오는 중: P-Schedule 로고가 살짝 움직이며 표시
+  // 불러오는 중: 사이트 로고가 살짝 움직이며 표시
   const loading = (full) => h("div", { class: "loading" + (full ? " loading--full" : ""), role: "status" }, h("div", { class: "loading__inner" }, [
     h("img", { class: "loading__logo", src: "favicon.svg", alt: "" }), h("span", { class: "loading__text", text: "불러오는 중…" })]));
   const failed = (e) => h("div", { class: "card empty", text: e.message });
@@ -1497,7 +1497,7 @@
     const form = h("form", { class: "stack", novalidate: true }, [
       h("ul", { class: "import-list" }, items.slice(0, 8).map((x) => h("li", {}, [h("i", { class: `dot c${x.color}` }), h("span", { text: `${shortDate(x.startDate)} ${x.startTime || "종일"}` }), h("strong", { text: x.title })]))),
       items.length > 8 ? h("p", { class: "muted small", text: `외 ${items.length - 8}개` }) : null,
-      h("p", { class: "muted small", text: "제목·날짜·시간·장소·설명을 복사해 2027 WYD 묵주만들기 일정으로 만들어요. 원본은 그대로 두고, 원본이 바뀌면 알려 드려요." }),
+      h("p", { class: "muted small", text: "제목·날짜·시간·장소·설명을 복사해 2027 WYD 묵주만들기 봉사자 일정으로 만들어요. 원본은 그대로 두고, 원본이 바뀌면 알려 드려요." }),
       field("종류", kindSeg),
       field("팀", unitBtn, isAdmin() ? "이 팀(과 위 조직) 사람들, 참석자, 관리자가 볼 수 있어요" : "내 소속과 그 아래 팀 중에서 고를 수 있어요"),
       field("참석자", attBtn), err,
@@ -2028,7 +2028,7 @@
           inlineText(c.name, { label: "캘린더 이름", max: 30, required: true, onSave: (v) => patch(c, { name: v }) }),
           h("button", { class: "btn btn--ghost btn--sm", type: "button", onclick: (ev) => busy(ev.currentTarget, async () => { const r = await act(() => api(`/admin/calendars/${c.id}/sync`, { method: "POST" })); report(r, "다시 읽었어요."); await load(); await after(); }) }, "지금 읽기"),
           h("button", { class: "icon-btn icon-btn--xs", type: "button", "aria-label": `${c.name} 연결 끊기`, title: "연결 끊기", html: ICON.trash, onclick: async () => {
-            if (!confirm(`'${c.name}' 연결을 끊을까요? 가져온 일정이 2027 WYD 묵주만들기 에서 사라져요 (구글 캘린더는 그대로예요).`)) return;
+            if (!confirm(`'${c.name}' 연결을 끊을까요? 가져온 일정이 2027 WYD 묵주만들기 봉사자에서 사라져요 (구글 캘린더는 그대로예요).`)) return;
             await act(() => api(`/admin/calendars/${c.id}`, { method: "DELETE" })); await load(); await after();
           } })
         ]),
@@ -2075,7 +2075,7 @@
       });
     });
     body.replaceChildren(
-      h("p", { class: "muted small", text: "구글 캘린더의 일정을 읽기 전용으로 가져와 달력·오늘 화면에 함께 보여 줘요. 2027 WYD 묵주만들기 에서 고친 내용은 구글로 가지 않아요 (한 방향)." }),
+      h("p", { class: "muted small", text: "구글 캘린더의 일정을 읽기 전용으로 가져와 달력·오늘 화면에 함께 보여 줘요. 2027 WYD 묵주만들기 봉사자에서 고친 내용은 구글로 가지 않아요 (한 방향)." }),
       list, form
     );
     try { await load(); } catch (e) { list.replaceChildren(failed(e)); }
@@ -3386,7 +3386,7 @@
   }
 
   /* ---------- 조직도 공통 ---------- */
-  // 자리(직함·이름)는 P-Schedule 계정과 따로. 이름이 비면 공석, userId 로 계정 연결
+  // 자리(직함·이름)는 사이트 계정과 따로. 이름이 비면 공석, userId 로 계정 연결
   async function loadOrg() {
     const r = await api("/org");
     state.units = r.units; state.positions = r.positions; state.orgBaseDate = r.baseDate;
@@ -3688,7 +3688,7 @@
         section("check", ["맡은 할 일 ", h("span", { class: "muted", text: String(r.tasks.length) })], null, taskRows(r.tasks, { compact: true, empty: "남은 할 일이 없어요." }))
       );
     } else if (p.name) {
-      body.push(h("p", { class: "notice-box small", text: isAdmin() ? "2027 WYD 묵주만들기 계정이 연결되지 않은 자리예요. '조직도 편집'의 계정 칸에서 연결하면 회의·할 일이 여기 보여요." : "2027 WYD 묵주만들기 계정이 연결되지 않은 자리예요." }));
+      body.push(h("p", { class: "notice-box small", text: isAdmin() ? "2027 WYD 묵주만들기 봉사자 계정이 연결되지 않은 자리예요. '조직도 편집'의 계정 칸에서 연결하면 회의·할 일이 여기 보여요." : "2027 WYD 묵주만들기 봉사자 계정이 연결되지 않은 자리예요." }));
     }
     return peekFrame(head, body);
   }
@@ -10015,7 +10015,7 @@
   async function pushOn() {
     if (!pushSupported()) throw new Error(isIos() && !isStandalone() ? "아이폰·아이패드는 사파리에서 '공유 → 홈 화면에 추가'로 설치한 앱에서 알림을 켤 수 있어요." : "이 브라우저는 알림을 지원하지 않아요.");
     const perm = await Notification.requestPermission();
-    if (perm !== "granted") throw new Error("알림이 허용되지 않았어요. 브라우저(앱) 설정에서 2027 WYD 묵주만들기 알림을 허용해 주세요.");
+    if (perm !== "granted") throw new Error("알림이 허용되지 않았어요. 브라우저(앱) 설정에서 2027 WYD 묵주만들기 봉사자 알림을 허용해 주세요.");
     const reg = await swReg(); await navigator.serviceWorker.ready;
     const { key } = await api("/push/key");
     let sub = await reg.pushManager.getSubscription();
@@ -10105,7 +10105,7 @@
       const prefs = await api("/push/prefs").catch(() => null);
       const perm = "Notification" in window ? Notification.permission : "unsupported";
       const state1 = !pushSupported() ? (isIos() && !isStandalone() ? "아이폰·아이패드는 홈 화면에 추가한 앱에서만 알림을 켤 수 있어요." : "이 브라우저는 알림을 지원하지 않아요.")
-        : perm === "denied" ? "이 기기에서 알림이 막혀 있어요. 브라우저(앱) 설정 → 사이트 설정 → 알림에서 2027 WYD 묵주만들기을 허용해 주세요."
+        : perm === "denied" ? "이 기기에서 알림이 막혀 있어요. 브라우저(앱) 설정 → 사이트 설정 → 알림에서 2027 WYD 묵주만들기 봉사자를 허용해 주세요."
           : sub ? "이 기기에서 알림을 받고 있어요." : "이 기기에서는 알림이 꺼져 있어요.";
       fill(box,
         h("section", { class: "stack stack--sm" }, [
@@ -10123,7 +10123,7 @@
           h("h3", { class: "team-sec", text: "앱으로 쓰기" }),
           h("p", { class: "small", text: isStandalone() ? "지금 앱으로 쓰고 있어요." : "휴대폰·패드에 설치하면 주소창 없이 앱처럼 써요. 사이트가 바뀌면 앱도 바로 바뀌어요." }),
           h("ul", { class: "app-guide" }, [
-            h("li", {}, [h("strong", { text: "안드로이드: " }), h("a", { class: "link-btn", href: APK_URL, download: "pschedule.apk", text: "앱(APK) 내려받기" }), " → 내려받은 파일을 열어 설치 (처음이면 '출처를 알 수 없는 앱' 설치를 한 번 허용해요). 크롬 메뉴의 '앱 설치'로도 돼요."]),
+            h("li", {}, [h("strong", { text: "안드로이드: " }), h("a", { class: "link-btn", href: APK_URL, download: "wyd-rosary-volunteer.apk", text: "앱(APK) 내려받기" }), " → 내려받은 파일을 열어 설치 (처음이면 '출처를 알 수 없는 앱' 설치를 한 번 허용해요). 크롬 메뉴의 '앱 설치'로도 돼요."]),
             h("li", {}, [h("strong", { text: "아이폰·아이패드: " }), "사파리에서 이 사이트를 열고 '공유 → 홈 화면에 추가'. 설치한 앱에서 알림을 켤 수 있어요."]),
             h("li", {}, [h("strong", { text: "PC: " }), "크롬·엣지 주소창 오른쪽의 설치 버튼"])
           ])
