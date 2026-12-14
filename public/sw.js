@@ -13,7 +13,7 @@ self.addEventListener("activate", (e) => {
 // 같은 사이트의 화면 파일만: 먼저 서버에서 받고, 안 되면 저장해 둔 것으로 (API 는 건드리지 않음)
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/")) return;
+  if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api/") || url.pathname.startsWith("/audio/")) return; // 소리 파일은 브라우저가 직접 (구간 요청)
   e.respondWith(
     fetch(e.request).then((r) => {
       if (r.ok && SHELL.includes(url.pathname)) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {}); }

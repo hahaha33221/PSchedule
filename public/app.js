@@ -666,6 +666,59 @@
     return r.task;
   }
 
+  /* ---------- 첫 화면(로그인 화면) 기도 소리: 기본은 켜짐, 끄면 이 기기에 기억 ---------- */
+  // 브라우저가 소리 자동 재생을 막으면 화면을 처음 누를 때 시작. 로그인해서 첫 화면을 떠나면 멈춤
+  const prayer = (() => {
+    let audio = null, waiting = false;
+    const on = () => store.get("ps.prayer", "on") !== "off";
+    const onAuth = () => !!app.querySelector(".auth");
+    const btns = new Set();
+    function paint() {
+      const playing = audio && !audio.paused;
+      for (const b of btns) {
+        if (!b.isConnected) { btns.delete(b); continue; }
+        b.classList.toggle("is-on", on());
+        b.setAttribute("aria-pressed", on() ? "true" : "false");
+        b.querySelector(".prayer-btn__text").textContent = !on() ? "기도 소리 켜기" : playing ? "기도 소리 끄기" : "화면을 누르면 기도 소리가 나와요";
+        b.querySelector(".prayer-btn__ic").textContent = on() ? "🔊" : "🔈";
+      }
+    }
+    function el() {
+      if (audio) return audio;
+      audio = new Audio("audio/prayer.m4a");
+      audio.loop = true;
+      audio.preload = "auto";
+      ["play", "pause", "playing"].forEach((ev) => audio.addEventListener(ev, paint));
+      return audio;
+    }
+    function unlock() { waiting = false; ["pointerdown", "keydown", "touchend"].forEach((ev) => document.removeEventListener(ev, unlock, true)); play(); }
+    function play() {
+      if (!on() || !onAuth()) return;
+      el().play().then(paint, () => {
+        if (waiting) return;
+        waiting = true; paint();
+        ["pointerdown", "keydown", "touchend"].forEach((ev) => document.addEventListener(ev, unlock, true));
+      });
+    }
+    function stop() { if (audio && !audio.paused) audio.pause(); paint(); }
+    // 첫 화면을 떠나면(로그인 후 화면) 멈춤
+    new MutationObserver(() => { if (!onAuth()) stop(); }).observe(app, { childList: true });
+    function button() {
+      const b = h("button", { type: "button", class: "prayer-btn", title: "첫 화면 기도 소리 켜기/끄기" }, [h("span", { class: "prayer-btn__ic", "aria-hidden": "true" }), h("span", { class: "prayer-btn__text" })]);
+      b.addEventListener("pointerdown", (e) => e.stopPropagation(), true);
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (on() && audio && !audio.paused) { store.set("ps.prayer", "off"); stop(); }
+        else { store.set("ps.prayer", "on"); play(); }
+        paint();
+      });
+      btns.add(b);
+      setTimeout(() => { paint(); play(); }, 0);
+      return b;
+    }
+    return { button };
+  })();
+
   /* ---------- 로그인: 직원·봉사자를 먼저 고르고, 고른 쪽 입력 화면으로 (마지막 선택은 기억) ---------- */
   const LOGIN_AS = {
     staff: { title: "직원 로그인", pick: "직원", desc: "조직위 직원 · 관리자", icon: "user" },
@@ -706,7 +759,7 @@
     const autoNote = h("p", { class: "auth__note muted small", text: "공용 PC·다른 사람 기기에서는 자동 로그인을 끄세요.", hidden: !auto.checked });
     auto.addEventListener("change", () => { autoNote.hidden = !auto.checked; });
     const form = h("form", { class: "auth__card stack", novalidate: true }, [
-      authBrand(),
+      authBrand(), prayer.button(),
       h("h1", { class: "auth__title", text: info.title }),
       field("아이디", login), field("비밀번호", pw), opts, autoNote, err, submit,
       h("button", { class: "link-btn auth__back", type: "button", text: "로그인 종류 다시 고르기", onclick: () => { store.remove("ps.loginAs"); renderLoginChoice(); } }),
@@ -748,7 +801,7 @@
     const err = errorLine();
     if (message) showError(err, message);
     app.replaceChildren(h("main", { class: "auth" }, h("div", { class: "auth__card stack" }, [
-      authBrand(),
+      authBrand(), prayer.button(),
       h("h1", { class: "auth__title", text: "어느 쪽으로 로그인할까요?" }),
       err, pick("staff"), pick("volunteer"), pick("team"),
       h("p", { class: "auth__foot", text: "계정이 없거나 비밀번호를 잊었다면 관리자에게 문의해 주세요." }),
