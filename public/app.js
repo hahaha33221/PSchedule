@@ -666,64 +666,108 @@
     return r.task;
   }
 
-  /* ---------- 첫 화면(로그인 화면) 기도 소리: 기본은 켜짐, 끄면 이 기기에 기억 ---------- */
-  // 휴대폰·대부분 브라우저는 들어오자마자 소리를 내는 것을 막음 → 막히면 화면을 처음 누를 때 시작. 로그인해서 첫 화면을 떠나면 멈춤
+  /* ---------- 첫 화면(로그인 화면) 기도 소리: 기본은 켜짐, 맨 위 막대에서 켜기/끄기·소리 크기 (이 기기에 기억) ---------- */
+  // 휴대폰·대부분 브라우저는 들어오자마자 소리를 내는 것을 막음 → 막히면 화면을 처음 누를 때(손을 뗄 때) 시작. 로그인해서 첫 화면을 떠나면 멈춤
+  // 아이폰은 웹에서 audio.volume 을 바꿀 수 없음 → 그때만 Web Audio 의 소리 크기(gain)로 조절
   const prayer = (() => {
-    let audio = null, waiting = false;
+    let audio = null, waiting = false, ctx = null, gain = null;
     const on = () => store.get("ps.prayer", "on") !== "off";
+    const vol = () => { const v = Number(store.get("ps.prayerVol", "80")); return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 80; };
     const onAuth = () => !!app.querySelector(".auth");
-    const btns = new Set();
+    const volumeFixed = (() => { try { const t = new Audio(); t.volume = 0.5; return t.volume !== 0.5; } catch { return true; } })();
+    const bars = new Set();
     function paint() {
       const playing = audio && !audio.paused;
-      for (const b of btns) {
-        if (!b.isConnected) { btns.delete(b); continue; }
-        b.classList.toggle("is-on", on());
-        b.setAttribute("aria-pressed", on() ? "true" : "false");
-        b.querySelector(".prayer-btn__text").textContent = !on() ? "기도 소리 켜기" : playing ? "기도 소리 끄기" : "화면을 누르면 기도 소리가 나와요";
-        b.querySelector(".prayer-btn__ic").textContent = on() ? "🔊" : "🔈";
+      for (const b of bars) {
+        if (!b.isConnected) { bars.delete(b); continue; }
+        const t = b.querySelector(".prayer-bar__toggle");
+        t.classList.toggle("is-on", on());
+        t.setAttribute("aria-pressed", on() ? "true" : "false");
+        t.querySelector(".prayer-bar__ic").textContent = on() ? "🔊" : "🔇";
+        t.querySelector(".prayer-bar__text").textContent = on() ? "켜짐" : "꺼짐";
+        b.querySelector(".prayer-bar__hint").hidden = !(on() && !playing);
+        b.querySelector(".prayer-bar__vol").value = String(vol());
+        b.querySelector(".prayer-bar__pct").textContent = `${vol()}%`;
       }
+    }
+    function applyVol() {
+      const v = vol() / 100;
+      if (gain) gain.gain.value = v;
+      else if (audio && !volumeFixed) audio.volume = v;
     }
     function el() {
       if (audio) return audio;
       audio = new Audio("audio/prayer.m4a");
       audio.loop = true;
       audio.preload = "auto";
+      audio.setAttribute("playsinline", "");
       ["play", "pause", "playing"].forEach((ev) => audio.addEventListener(ev, paint));
+      applyVol();
       return audio;
     }
-    // 휴대폰은 손을 뗄 때(touchend·pointerup·click)만 소리를 허락함 → 첫 손길마다 다시 시도하고, 소리가 난 뒤에야 듣기를 멈춤
+    // 아이폰: 손길(제스처) 안에서만 만들 수 있음. 무음 스위치를 켜 둬도 들리게 playback 으로
+    function iosGain() {
+      if (!volumeFixed) return;
+      try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch { /* 없는 브라우저 */ }
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        try { ctx = new AC(); const src = ctx.createMediaElementSource(el()); gain = ctx.createGain(); src.connect(gain); gain.connect(ctx.destination); applyVol(); } catch { ctx = null; gain = null; }
+      }
+      if (ctx && ctx.state !== "running") ctx.resume().catch(() => {});
+    }
+    // 휴대폰은 손을 뗄 때(touchend·pointerup·click)만 소리를 허락함 → 손길마다 다시 시도하고, 소리가 난 뒤에야 듣기를 멈춤
     const GESTURES = ["touchend", "pointerup", "click", "keydown"];
     function disarm() { waiting = false; GESTURES.forEach((ev) => document.removeEventListener(ev, unlock, true)); }
     function unlock(e) {
-      if (e?.target?.closest?.(".prayer-btn")) return; // 버튼은 버튼 자리에서 따로 처리 (켜자마자 꺼지지 않게)
+      if (e?.target?.closest?.(".prayer-bar")) return; // 막대는 막대에서 따로 처리
       if (!on() || !onAuth()) return disarm();
-      if (audio && !audio.paused) return disarm();
+      if (audio && !audio.paused && (!ctx || ctx.state === "running")) return disarm();
+      iosGain();
       el().play().then(() => { disarm(); paint(); }, () => {});
     }
-    function play() {
+    function play(gesture) {
       if (!on() || !onAuth()) return;
-      el().play().then(paint, () => {
-        if (waiting) return;
-        waiting = true; paint();
-        GESTURES.forEach((ev) => document.addEventListener(ev, unlock, true));
-      });
+      if (gesture) iosGain();
+      // 아이폰은 손길 없이 재생해도 막히므로 처음 시도는 건너뛰고 손길을 기다림 (소리 없는 재생 방지)
+      if (!gesture && volumeFixed) return arm();
+      el().play().then(paint, arm);
+    }
+    function arm() {
+      if (waiting) return;
+      waiting = true; paint();
+      GESTURES.forEach((ev) => document.addEventListener(ev, unlock, true));
     }
     function stop() { if (audio && !audio.paused) audio.pause(); paint(); }
     // 첫 화면을 떠나면(로그인 후 화면) 멈춤
     new MutationObserver(() => { if (!onAuth()) stop(); }).observe(app, { childList: true });
-    function button() {
-      const b = h("button", { type: "button", class: "prayer-btn", title: "첫 화면 기도 소리 켜기/끄기" }, [h("span", { class: "prayer-btn__ic", "aria-hidden": "true" }), h("span", { class: "prayer-btn__text" })]);
-      b.addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (on() && audio && !audio.paused) { store.set("ps.prayer", "off"); stop(); }
-        else { store.set("ps.prayer", "on"); play(); }
+    // 맨 위 막대: [🔊 기도 소리 켜짐] ──●── 80%
+    function bar() {
+      const toggle = h("button", { type: "button", class: "prayer-bar__toggle", title: "기도 소리 켜기/끄기" }, [
+        h("span", { class: "prayer-bar__ic", "aria-hidden": "true" }), h("span", { text: "기도 소리 " }), h("span", { class: "prayer-bar__text" })
+      ]);
+      toggle.addEventListener("click", () => {
+        if (on()) { store.set("ps.prayer", "off"); disarm(); stop(); }
+        else { store.set("ps.prayer", "on"); play(true); }
         paint();
       });
-      btns.add(b);
-      setTimeout(() => { paint(); play(); }, 0);
+      const range = h("input", { type: "range", class: "prayer-bar__vol", min: "0", max: "100", step: "5", "aria-label": "기도 소리 크기" });
+      range.addEventListener("input", () => {
+        store.set("ps.prayerVol", range.value);
+        applyVol();
+        if (on() && audio?.paused) play(true); // 소리를 키면서 아직 안 나면 시작
+        paint();
+      });
+      const b = h("div", { class: "prayer-bar", role: "group", "aria-label": "첫 화면 기도 소리" }, [
+        toggle,
+        h("span", { class: "prayer-bar__slider" }, [h("span", { class: "prayer-bar__lo", "aria-hidden": "true", text: "🔈" }), range, h("span", { class: "prayer-bar__pct" })]),
+        h("p", { class: "prayer-bar__hint", text: "화면을 한 번 누르면 기도 소리가 나와요" })
+      ]);
+      bars.add(b);
+      setTimeout(() => { paint(); play(false); }, 0);
       return b;
     }
-    return { button };
+    return { bar };
   })();
 
   /* ---------- 로그인: 직원·봉사자를 먼저 고르고, 고른 쪽 입력 화면으로 (마지막 선택은 기억) ---------- */
@@ -766,7 +810,7 @@
     const autoNote = h("p", { class: "auth__note muted small", text: "공용 PC·다른 사람 기기에서는 자동 로그인을 끄세요.", hidden: !auto.checked });
     auto.addEventListener("change", () => { autoNote.hidden = !auto.checked; });
     const form = h("form", { class: "auth__card stack", novalidate: true }, [
-      authBrand(), prayer.button(),
+      authBrand(),
       h("h1", { class: "auth__title", text: info.title }),
       field("아이디", login), field("비밀번호", pw), opts, autoNote, err, submit,
       h("button", { class: "link-btn auth__back", type: "button", text: "로그인 종류 다시 고르기", onclick: () => { store.remove("ps.loginAs"); renderLoginChoice(); } }),
@@ -795,7 +839,7 @@
         }
       });
     });
-    app.replaceChildren(h("main", { class: "auth" }, form));
+    app.replaceChildren(h("main", { class: "auth" }, [prayer.bar(), form]));
     (keepId || savedId ? pw : login).focus();
   }
   function renderLoginChoice(message) {
@@ -807,14 +851,14 @@
     ]);
     const err = errorLine();
     if (message) showError(err, message);
-    app.replaceChildren(h("main", { class: "auth" }, h("div", { class: "auth__card stack" }, [
-      authBrand(), prayer.button(),
+    app.replaceChildren(h("main", { class: "auth" }, [prayer.bar(), h("div", { class: "auth__card stack" }, [
+      authBrand(),
       h("h1", { class: "auth__title", text: "어느 쪽으로 로그인할까요?" }),
       err, pick("staff"), pick("volunteer"), pick("team"),
       h("p", { class: "auth__foot", text: "계정이 없거나 비밀번호를 잊었다면 관리자에게 문의해 주세요." }),
       // 앱 설치 안내 (앱으로 열었으면 숨김)
       isStandalone() ? null : h("p", { class: "auth__foot auth__app" }, isIos() ? "아이폰·아이패드: 사파리 '공유 → 홈 화면에 추가'로 앱처럼 쓸 수 있어요." : [h("a", { class: "link-btn", href: "/download/pschedule.apk", download: "wyd-rosary-volunteer.apk", text: "안드로이드 앱(APK) 내려받기" }), " · 아이폰·아이패드는 사파리 '공유 → 홈 화면에 추가'"])
-    ])));
+    ])]));
   }
 
   function passwordForm(onDone, forced) {
