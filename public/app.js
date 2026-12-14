@@ -667,7 +667,7 @@
   }
 
   /* ---------- 첫 화면(로그인 화면) 기도 소리: 기본은 켜짐, 끄면 이 기기에 기억 ---------- */
-  // 브라우저가 소리 자동 재생을 막으면 화면을 처음 누를 때 시작. 로그인해서 첫 화면을 떠나면 멈춤
+  // 휴대폰·대부분 브라우저는 들어오자마자 소리를 내는 것을 막음 → 막히면 화면을 처음 누를 때 시작. 로그인해서 첫 화면을 떠나면 멈춤
   const prayer = (() => {
     let audio = null, waiting = false;
     const on = () => store.get("ps.prayer", "on") !== "off";
@@ -691,13 +691,21 @@
       ["play", "pause", "playing"].forEach((ev) => audio.addEventListener(ev, paint));
       return audio;
     }
-    function unlock() { waiting = false; ["pointerdown", "keydown", "touchend"].forEach((ev) => document.removeEventListener(ev, unlock, true)); play(); }
+    // 휴대폰은 손을 뗄 때(touchend·pointerup·click)만 소리를 허락함 → 첫 손길마다 다시 시도하고, 소리가 난 뒤에야 듣기를 멈춤
+    const GESTURES = ["touchend", "pointerup", "click", "keydown"];
+    function disarm() { waiting = false; GESTURES.forEach((ev) => document.removeEventListener(ev, unlock, true)); }
+    function unlock(e) {
+      if (e?.target?.closest?.(".prayer-btn")) return; // 버튼은 버튼 자리에서 따로 처리 (켜자마자 꺼지지 않게)
+      if (!on() || !onAuth()) return disarm();
+      if (audio && !audio.paused) return disarm();
+      el().play().then(() => { disarm(); paint(); }, () => {});
+    }
     function play() {
       if (!on() || !onAuth()) return;
       el().play().then(paint, () => {
         if (waiting) return;
         waiting = true; paint();
-        ["pointerdown", "keydown", "touchend"].forEach((ev) => document.addEventListener(ev, unlock, true));
+        GESTURES.forEach((ev) => document.addEventListener(ev, unlock, true));
       });
     }
     function stop() { if (audio && !audio.paused) audio.pause(); paint(); }
@@ -705,7 +713,6 @@
     new MutationObserver(() => { if (!onAuth()) stop(); }).observe(app, { childList: true });
     function button() {
       const b = h("button", { type: "button", class: "prayer-btn", title: "첫 화면 기도 소리 켜기/끄기" }, [h("span", { class: "prayer-btn__ic", "aria-hidden": "true" }), h("span", { class: "prayer-btn__text" })]);
-      b.addEventListener("pointerdown", (e) => e.stopPropagation(), true);
       b.addEventListener("click", (e) => {
         e.stopPropagation();
         if (on() && audio && !audio.paused) { store.set("ps.prayer", "off"); stop(); }
