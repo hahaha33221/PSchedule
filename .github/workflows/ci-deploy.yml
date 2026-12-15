@@ -54,6 +54,8 @@ jobs:
 
       - name: 부재 제목 검사
         run: node tools/absence-test.mjs
+      - name: 직원용·봉사자용 주소 나누기 검사
+        run: node tools/site-test.mjs
 
       - name: 구글 원본이 지워졌는지 판단 검사
         run: node --disable-warning=ExperimentalWarning tools/source-test.mjs
@@ -73,6 +75,19 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' "$B/events?from=2026-01-01&to=2026-01-31")" = 401
           T=$(curl -fs -XPOST -H 'content-type: application/json' -d '{"login":"master","password":"ci-pass-1"}' $B/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
           H="Authorization: Bearer $T"
+          # 직원용·봉사자용 주소 (X-Forwarded-Host): 직원 계정은 봉사자 주소에서 로그인·API 403 wrong_site, 직원 주소·다른 주소는 통과, 로그아웃·주소 묻기는 받아 줌
+          XS="X-Forwarded-Host: wyd-rosary-staff.vercel.app"; XV="X-Forwarded-Host: pschedule.vercel.app"
+          curl -fs -H "$XS" $B/site | grep -q '"site":"staff"'; curl -fs -H "$XV" $B/site | grep -q '"site":"vol"'; curl -fs $B/site | grep -q '"site":""'
+          curl -s -H "$XV" -XPOST -H 'content-type: application/json' -d '{"login":"master","password":"ci-pass-1"}' $B/login | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(d.code!=="wrong_site"||d.url!=="https://wyd-rosary-staff.vercel.app"||!d.error.includes("직원용 주소"))process.exit(1)'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$XV" -XPOST -H 'content-type: application/json' -d '{"login":"master","password":"ci-pass-1"}' $B/login)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$XV" -XPOST -H 'content-type: application/json' -d '{"login":"master","password":"틀림"}' $B/login)" = 401
+          TS=$(curl -fs -H "$XS" -XPOST -H 'content-type: application/json' -d '{"login":"master","password":"ci-pass-1","as":"staff"}' $B/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TS" -H "$XS" $B/me)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TS" -H "X-Forwarded-Host: pschedule-git-x.vercel.app" $B/me)" = 200
+          curl -s -H "Authorization: Bearer $TS" -H "$XV" $B/me | grep -q '"code":"wrong_site"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TS" -H "$XV" $B/vs/home)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TS" -H "$XV" -XPOST $B/logout)" -lt 300
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TS" -H "$XS" $B/me)" = 401
           curl -fs -H "$H" -XPUT -d '{"on":false}' $B/vs/site | grep -q '"on":false' # 예전 봉사자 화면 API 부터 검사, 새 화면(개편)은 맨 끝에서 켜고 검사
           # 자동 로그인: 켜면(값 없음 포함) 30일, 끄면 12시간 세션. 끈 세션도 바로 쓸 수 있음
           ttl() { curl -fs -XPOST -H 'content-type: application/json' -d "$1" $B/login | node -pe 'const r=JSON.parse(require("fs").readFileSync(0));Math.round((r.expiresAt-Date.now())/3600000)'; }
@@ -1424,6 +1439,10 @@ jobs:
           # 봉사자 사이트 개편 (/api/vs, 팀 봉사자 전용): 켜면 팀 봉사자는 예전 API 403(보기만·연락처 안 나감), 입력은 관리자 목록(vs_admins)만, 참석 체크·게시판 글쓰기는 누구나. 부서 봉사자는 예전 화면·API 그대로, 새 화면 403
           VSP=$(curl -fs -H "$H" -XPOST -d '{"login":"vsteam","name":"새화면팀","role":"team"}' $B/admin/users | node -pe 'JSON.parse(require("fs").readFileSync(0)).password')
           TT=$(curl -fs -XPOST -H 'content-type: application/json' -d "{\"login\":\"vsteam\",\"password\":\"$VSP\",\"as\":\"team\"}" $B/login | node -pe 'JSON.parse(require("fs").readFileSync(0)).token')
+          # 봉사자 계정: 직원 주소에서 로그인·API 403 wrong_site(봉사자용 주소 안내), 봉사자 주소는 통과
+          curl -s -H "$XS" -XPOST -H 'content-type: application/json' -d "{\"login\":\"vsteam\",\"password\":\"$VSP\",\"as\":\"team\"}" $B/login | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(d.code!=="wrong_site"||d.url!=="https://pschedule.vercel.app"||d.token)process.exit(1)'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -H "$XS" $B/vs/home)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -H "$XV" $B/vs/home)" = 200
           curl -fs -H "$H" -XPUT -d '{"on":true}' $B/vs/site | grep -q '"on":true'
           curl -fs -H "$(bearer "$TT")" $B/me | grep -q '"vsSite":true'
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" $B/notices)" = 403

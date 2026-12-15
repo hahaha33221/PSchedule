@@ -1,7 +1,9 @@
 (function () {
   "use strict";
 
-  const TITLE = "2027 WYD 묵주만들기 봉사자";
+  let TITLE = "2027 WYD 묵주만들기 봉사자"; // 직원용 주소에서는 loadSite() 가 '2027 WYD 묵주만들기 직원'으로 바꿈
+  // 직원용·봉사자용 주소 (2026-12-16): 서버 /api/site 가 X-Forwarded-Host 로 알려 줌. site 'staff' 직원 주소 · 'vol' 봉사자 주소 · '' 제한 없음(개발·미리보기)
+  const SITE = { site: "", staffUrl: "https://wyd-rosary-staff.vercel.app", volUrl: "https://pschedule.vercel.app" };
   // 수도회 고정 번호 (monasteries.no): 이름·id → 번호. /api/me 와 수도회 목록에서 채움. monL(이름) = '12. 이름'
   const MON_NO = new Map();
   const setMonNos = (list) => { if (!list) return; MON_NO.clear(); for (const [id, no, name] of list) { MON_NO.set(name, no); MON_NO.set(id, no); } };
@@ -186,7 +188,9 @@
       throw Object.assign(new Error("다시 로그인해 주세요."), { status: 401 });
     }
     const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
-    if (!res.ok) throw Object.assign(new Error(data.error || "문제가 생겼어요. 잠시 뒤 다시 시도해 주세요."), { status: res.status, field: data.field, as: data.as, confirm: data.confirm });
+    // 주소가 계정과 안 맞음(직원 계정이 봉사자 주소 등): 로그아웃하고 맞는 주소를 안내 (로그인 화면 자체의 403 은 그 화면이 보여 줌)
+    if (res.status === 403 && data.code === "wrong_site" && path !== "/login") { logout(true, { text: data.error, url: data.url }); throw Object.assign(new Error(data.error), { status: 401, code: data.code }); } // 401 처럼: 화면 곳곳의 오류 표시가 안내 화면을 덮지 않게
+    if (!res.ok) throw Object.assign(new Error(data.error || "문제가 생겼어요. 잠시 뒤 다시 시도해 주세요."), { status: res.status, field: data.field, as: data.as, confirm: data.confirm, code: data.code, url: data.url });
     return data;
   }
   // 서버가 확인을 받으라고 하면(409 check) 무엇이 이상한지 보여 주고, 확인하면 다시 보냄. 취소하면 null (저장 안 함)
@@ -464,6 +468,18 @@
   }
   function errorLine() { return h("p", { class: "form-error", role: "alert", hidden: true }); }
   function showError(el, msg) { el.textContent = msg; el.hidden = !msg; }
+  // 안내 + 다른 주소 링크 (msg = 글 또는 { text, url })
+  function showSiteError(el, msg) {
+    if (!msg || typeof msg === "string") return showError(el, msg);
+    el.replaceChildren(msg.text, " ", msg.url ? h("a", { class: "link-btn", href: msg.url, text: `${msg.url.replace(/^https?:\/\//, "")} 로 가기` }) : null);
+    el.hidden = false;
+  }
+  async function loadSite() {
+    try { const r = await fetch(API + "/site").then((x) => (x.ok ? x.json() : null)); if (r) Object.assign(SITE, { site: r.site || "", staffUrl: r.staffUrl || SITE.staffUrl, volUrl: r.volUrl || SITE.volUrl }); }
+    catch { /* 인터넷이 안 되면 주소 이름으로만 판단 */ const host = location.hostname; SITE.site = host === SITE.staffUrl.replace(/^https:\/\//, "") ? "staff" : host === SITE.volUrl.replace(/^https:\/\//, "") ? "vol" : ""; }
+    if (SITE.site === "staff") TITLE = "2027 WYD 묵주만들기 직원";
+    document.documentElement.dataset.site = SITE.site || "any";
+  }
   async function busy(btn, fn) {
     btn.disabled = true;
     try { return await fn(); } finally { btn.disabled = false; }
@@ -823,7 +839,10 @@
   const authBrand = () => h("div", { class: "brand brand--lg" }, [h("img", { src: "favicon.svg", alt: "" }), h("span", { text: TITLE })]);
   function renderLogin(message, as, keepId) {
     document.title = TITLE;
-    const mode = LOGIN_AS[as] ? as : store.get("ps.loginAs", "");
+    // 직원 주소 = 직원 로그인만, 봉사자 주소 = 부서·팀 봉사자만 (예전에 기억한 종류가 이 주소와 안 맞으면 무시)
+    let mode = LOGIN_AS[as] ? as : store.get("ps.loginAs", "");
+    if (SITE.site === "staff") mode = "staff";
+    else if (SITE.site === "vol" && mode === "staff") mode = "";
     if (!LOGIN_AS[mode]) return renderLoginChoice(message);
     const info = LOGIN_AS[mode];
     volunteerTheme(mode !== "staff", mode === "team");
@@ -847,10 +866,11 @@
       authBrand(),
       h("h1", { class: "auth__title", text: info.title }),
       field("아이디", login), field("비밀번호", pw), opts, autoNote, err, submit,
-      h("button", { class: "link-btn auth__back", type: "button", text: "로그인 종류 다시 고르기", onclick: () => { store.remove("ps.loginAs"); renderLoginChoice(); } }),
-      h("p", { class: "auth__foot", text: "계정이 없거나 비밀번호를 잊었다면 관리자에게 문의해 주세요." })
+      SITE.site === "staff" ? null : h("button", { class: "link-btn auth__back", type: "button", text: "로그인 종류 다시 고르기", onclick: () => { store.remove("ps.loginAs"); renderLoginChoice(); } }),
+      h("p", { class: "auth__foot", text: "계정이 없거나 비밀번호를 잊었다면 관리자에게 문의해 주세요." }),
+      siteFoot()
     ]);
-    if (message) showError(err, message);
+    if (message) showSiteError(err, message);
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       if (!login.value.trim() || !pw.value) return showError(err, "아이디와 비밀번호를 적어 주세요.");
@@ -865,6 +885,7 @@
           store.set("ps.loginAs", mode);
           await boot();
         } catch (ex) {
+          if (ex.code === "wrong_site") { showSiteError(err, { text: ex.message, url: ex.url }); pw.value = ""; return; }
           if (ex.field === "as") { // 다른 쪽 계정: 맞는 화면으로 옮겨 주기 (비밀번호는 다시)
             const other = LOGIN_AS[ex.as] ? ex.as : mode === "staff" ? "volunteer" : "staff";
             store.set("ps.loginAs", other);
@@ -877,7 +898,10 @@
     app.replaceChildren(h("main", { class: "auth" }, form));
     (keepId || savedId ? pw : login).focus();
   }
+  // 봉사자 주소 아래 작은 안내: 직원은 직원용 주소로
+  const siteFoot = () => (SITE.site === "vol" ? h("p", { class: "auth__foot auth__site muted small" }, ["직원은 직원용 주소로 들어와 주세요 → ", h("a", { class: "link-btn", href: SITE.staffUrl, text: SITE.staffUrl.replace(/^https:\/\//, "") })]) : null);
   function renderLoginChoice(message) {
+    if (SITE.site === "staff") return renderLogin(message, "staff");
     volunteerTheme(false);
     const pick = (as) => h("button", { class: "auth__pick", type: "button", onclick: () => { store.set("ps.loginAs", as); renderLogin(message, as); } }, [
       icon(LOGIN_AS[as].icon),
@@ -885,12 +909,13 @@
       icon("right")
     ]);
     const err = errorLine();
-    if (message) showError(err, message);
+    if (message) showSiteError(err, message);
     app.replaceChildren(h("main", { class: "auth" }, h("div", { class: "auth__card stack" }, [
       authBrand(),
       h("h1", { class: "auth__title", text: "어느 쪽으로 로그인할까요?" }),
-      err, pick("staff"), pick("volunteer"), pick("team"),
+      err, SITE.site === "vol" ? null : pick("staff"), pick("volunteer"), pick("team"),
       h("p", { class: "auth__foot", text: "계정이 없거나 비밀번호를 잊었다면 관리자에게 문의해 주세요." }),
+      siteFoot(),
       // 앱 설치 안내 (앱으로 열었으면 숨김)
       isStandalone() ? null : h("p", { class: "auth__foot auth__app" }, isIos() ? "아이폰·아이패드: 사파리 '공유 → 홈 화면에 추가'로 앱처럼 쓸 수 있어요." : [h("a", { class: "link-btn", href: "/download/pschedule.apk", download: "wyd-rosary-volunteer.apk", text: "안드로이드 앱(APK) 내려받기" }), " · 아이폰·아이패드는 사파리 '공유 → 홈 화면에 추가'"])
     ])));
@@ -933,8 +958,9 @@
     app.replaceChildren(h("main", { class: "auth" }, card));
   }
 
-  async function logout(expired) {
+  async function logout(expired, note) {
     if (!expired && state.token) { await pushOff(true).catch(() => {}); api("/logout", { method: "POST" }).catch(() => {}); }
+    else if (note && state.token) api("/logout", { method: "POST" }).catch(() => {}); // 주소가 안 맞아 나갈 때도 서버 로그인 끝냄 (알림 끄기는 안 부름: 그 API 도 403)
     state.token = "";
     state.user = null;
     state.peek = null;
@@ -944,7 +970,7 @@
     tokenStore.clear();
     closeDialog();
     closePop();
-    renderLogin(expired ? "로그인 시간이 지났어요. 다시 로그인해 주세요." : "");
+    renderLogin(note || (expired ? "로그인 시간이 지났어요. 다시 로그인해 주세요." : ""));
   }
 
   /* ---------- 틀: 사이드바 + 본문 + 측면 패널 ---------- */
@@ -10092,7 +10118,7 @@
       volunteerTheme(true, true); closeDialog(); closePop(); layout.main = null; // 새 화면 = 팀 봉사자 파트: 초록 테마
       // 부서·팀 권한이 둘 다 있는 계정: 새 화면에서 부서 화면으로 바꾸기
       const toDept = state.user.role === "volunteer" && (state.user.volKinds || []).includes("dept") ? async () => { const r = await api("/vol-mode", { method: "POST", body: { mode: "dept" } }); state.user = r.user; state.volMenu = null; location.hash = "#/vhome"; render(); } : null;
-      return window.VSite.render({ h, api, toast, openDialog, closeDialog, confirmDialog, logout, toDept, user: state.user, decodeImage, shrinkImage, blobToBase64, authPhotoSrc, monPicker, staffLink: state.user.role !== "volunteer" });
+      return window.VSite.render({ h, api, toast, openDialog, closeDialog, confirmDialog, logout, toDept, user: state.user, decodeImage, shrinkImage, blobToBase64, authPhotoSrc, monPicker, staffLink: state.user.role !== "volunteer", title: TITLE });
     }
     if (state.user.role === "volunteer" || state.volPreview) { closeDialog(); closePop(); return renderVolunteer(); }
     if (state.opsPerms === undefined) { state.opsPerms = null; quiet(loadOpsPerms()); } // 직원 메뉴 '수도회·물류' 를 보일지
@@ -10273,7 +10299,8 @@
   }
 
   (async function start() {
+    await loadSite();
     if (!state.token) return renderLogin();
-    try { await boot(); } catch (e) { if (e.status !== 401) renderLogin(e.message); }
+    try { await boot(); } catch (e) { if (e.status !== 401 && e.code !== "wrong_site") renderLogin(e.message); } // wrong_site 는 api() 가 이미 안내 화면을 그림
   })();
 })();

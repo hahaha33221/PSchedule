@@ -166,7 +166,7 @@
   }
   function frame(r, main) {
     const top = h("header", { class: "vs-top" }, [
-      h("a", { class: "vs-top__brand", href: "#/vs" }, [h("img", { src: "favicon.svg", alt: "" }), h("span", { text: TITLE })]),
+      h("a", { class: "vs-top__brand", href: "#/vs" }, [h("img", { src: "favicon.svg", alt: "" }), h("span", { text: C.title || TITLE })]),
       h("div", { class: "vs-top__me" }, [
         h("span", { class: "vs-top__name", text: `${C.user.name}님` + (C.admin ? " · 관리자" : "") }),
         C.staffLink ? h("a", { class: "btn btn--ghost btn--sm", href: "#/today", text: "직원 화면" }) : null,
@@ -184,7 +184,7 @@
 
   async function render(ctx) {
     C = ctx;
-    document.title = TITLE;
+    document.title = C.title || TITLE;
     const r = route();
     if (!/^#\/vs(\/|$)/.test(location.hash)) return location.replace("#/vs");
     const my = ++seq;

@@ -27,6 +27,8 @@ import { createVsite } from "./vsite.mjs";
 import { parseAbsence } from "./absence.mjs";
 import { startAutoBackup, listBackups, backupNow, pruneBackups } from "./backup.mjs";
 import { vapidKeys, sendPush, pushEndpointOk } from "./push.mjs";
+import { siteConfig, siteOf, siteBlock } from "./site.mjs";
+const SITES = siteConfig(); // 직원용·봉사자용 주소 (환경 변수 STAFF_HOSTS · VOL_HOSTS, 쉼표로 여러 개)
 
 const PORT = Number(process.env.PORT) || 8787;
 const DATA_DIR = resolve(process.env.DATA_DIR || "data");
@@ -4344,6 +4346,9 @@ async function api(req, res, path) {
   const param = (k) => url.searchParams.get(k);
 
   if (path === "/api/health" && method === "GET") return send(res, 200, { ok: true });
+  // 이 주소가 직원용('staff')·봉사자용('vol')·제한 없음('') 중 어느 쪽인지 (로그인 화면이 먼저 물어봄, 로그인 없이)
+  const site = siteOf(req.headers, SITES);
+  if (path === "/api/site" && method === "GET") return send(res, 200, { site, staffUrl: SITES.staffUrl, volUrl: SITES.volUrl });
 
   if (path === "/api/login" && method === "POST") {
     const { login, password, as, remember: rememberIn } = await readJson(req);
@@ -4358,6 +4363,9 @@ async function api(req, res, path) {
       recordFail(...keys);
       return send(res, 401, { error: "아이디 또는 비밀번호를 다시 확인해 주세요." });
     }
+    // 주소 칸막이: 봉사자 주소에서 직원 계정, 직원 주소에서 봉사자 계정은 맞는 주소를 알려 주고 막음 (비밀번호가 맞을 때만)
+    const wrong = siteBlock(site, user, SITES);
+    if (wrong) return send(res, 403, wrong);
     // 직원·봉사자 로그인 구분: 비밀번호가 맞을 때만 알려 줌 (아이디만으로 계정 종류를 알 수 없게)
     // 직원 · 부서 봉사자(물류) · 팀 봉사자(교육·검수): 고른 쪽과 계정이 다르면 맞는 쪽을 알려 줌
     // 봉사자 권한이 둘이면 부서·팀 어느 쪽으로든 들어옴
@@ -4388,6 +4396,8 @@ async function api(req, res, path) {
   }
   const user = auth(req);
   if (!user) return send(res, 401, { error: "로그인이 필요해요." });
+  // 이미 로그인한 사람도 주소가 안 맞으면 403 wrong_site (화면은 로그아웃하고 맞는 주소를 안내). 로그아웃만 받아 줌
+  { const wrong = siteBlock(site, user, SITES); if (wrong && !(path === "/api/logout" && method === "POST")) return send(res, 403, wrong); }
   setActor(user);
   res.onChanged = changeLog.watch(path, method, user); // 성공하면 변경 내역에 남김 (아래 서버 입구)
   // 봉사자 사이트 개편: 새 화면 API. 팀 봉사자 전용 — 새 화면을 켜 두면(기본) 팀 봉사자(지금 쓰는 쪽이 팀)는 아래 예전 API 를 못 씀 (보기만 · 연락처가 나가지 않게). 부서 봉사자는 예전 화면·API 그대로
