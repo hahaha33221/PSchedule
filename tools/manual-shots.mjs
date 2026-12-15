@@ -209,7 +209,8 @@ async function vsScenes() {
   for (const [d, k, t, det] of [[1, "edu", "성가정 수녀회(예시) 묵주 교육", "14:00~16:00\n봉사자 4명\n준비물: 자른실, 십자가"], [3, "thread", "실 자르기 모임", "10:00~12:00 기념품팀 작업실"], [6, "inspect", "완성 묵주 검수", "19:00~21:00"]]) await post("/vs/events", { date: day(d), kind: k, title: t, detail: det }, A);
   for (const [d, who, n, note] of [[-9, "봉사자E", 30, "택배로 받음"], [-4, "봉사자D", 20, "직접 받음"]]) await post("/vs/supply", { date: day(d), person: who, skeins: n, note }, A);
   // 개별 실봉사 현황표 (지어낸 이름·값): 봉사자D·봉사자E 는 계정에 이음
-  for (const [uid, person, cut, remain, working, note] of [[ids.team, "봉사자D 미카엘(예시)", "", "", "", ""], [more.thread, "봉사자E 마리아(예시)", "336 (수거완료)", "수거완료", "", ""], [null, "봉사자H 요셉(예시)", "", "40타래", "작업중 10타래", "다음 주 수거"]]) await post("/vs/thread-status", { userId: uid ?? "", person, cut, remain, working, note, ...(uid === ids.team ? { state: "work", cutWork: 100, yarnWork: 10, cutLogs: [{ date: day(-11), qty: 100 }], yarnLogs: [{ date: day(-11), qty: 150 }] } : {}) }, A);
+  for (const [uid, person, cut, remain, working, note] of [[ids.team, "봉사자D 미카엘(예시)", "", "", "", ""], [more.thread, "봉사자E 마리아(예시)", "336 (수거완료)", "수거완료", "", ""], [null, "봉사자H 요셉(예시)", "", "40타래", "작업중 10타래", "다음 주 수거"]]) await post("/vs/thread-status", { userId: uid ?? "", person, cut, remain, working, note, ...(uid === ids.team ? { state: "work", shown: true, cutWork: 100, yarnWork: 10, cutLogs: [{ date: day(-11), qty: 1000 }, { date: day(-4), qty: 842 }], yarnLogs: [{ date: day(-11), qty: 150 }] } : uid === more.thread ? { cutWork: 271, yarnWork: 10, cutLogs: [{ date: day(-12), qty: 841 }, { date: day(-5), qty: 1000 }], yarnLogs: [{ date: day(-20), qty: 10 }, { date: day(-8), qty: 12 }] } : {}) }, A);
+  await call("/vs/thread-notice", "PUT", { text: "내 기록 노출 여부는 담당 실봉사자를 통해 전달해 주세요😊" }, A);
   await post("/vs/events", { date: day(8), kind: "etc", kindName: "봉헌회", title: "성탄 봉헌회", detail: "10:00~12:00 성당 소성당(예시)" }, A);
   await post("/vs/defects", { date: day(-6), note: "점이 있는 실 (예시)", data: await pic("불량실", 20) }, A);
   for (const item of [1, 2]) await post("/vs/rule-photos", { item, data: await pic(`기준 사진 ${item}`, 120 + item * 30) }, A).catch(() => {});
@@ -225,7 +226,9 @@ async function vsScenes() {
   await post("/vs/notices", { title: "새 화면 안내", body: "팀 봉사자 화면이 새로 바뀌었어요. 홈 맨 위 '내 프로필'에서 내가 볼 페이지를 확인해 주세요." }, A);
   await post("/vs/shifts", { date: day(2), startTime: "19:00", endTime: "21:00", need: 4, qty: 600, note: "장소: 기념품팀 작업실" }, A);
   const sh = (await post("/vs/shifts", { date: day(-3), startTime: "10:00", endTime: "12:00", need: 3 }, A)).id;
-  await call(`/vs/shifts/${sh}/result`, "PUT", { attendees: "봉사자C, 봉사자D, 봉사자F", target: 400, ok: 380, bad: 15, undone: 5, photo: await pic("검수 결과", 200) }, A);
+  await call(`/vs/shifts/${sh}/result`, "PUT", { attendees: "봉사자C, 봉사자D, 봉사자F", lines: [{ monasteryId: mons[0].id, checked: 300, ok: 290, bad: 10 }, { monasteryId: mons[1].id, checked: 100, ok: 90, bad: 5 }], photo: await pic("검수 결과", 200) }, A);
+  await post(`/vs/mon-record/${mons[1].id}/notes`, { date: day(-1), body: "수녀님과 다음 택배 날짜 통화(예시)" }, A);
+  await post(`/vs/mon-record/${mons[1].id}/notes`, { date: day(-4), body: "완성 묵주 2상자 받음(예시)" }, A);
   await post("/vs/shifts", { date: day(5), startTime: "14:00", endTime: "16:00", need: 3, qty: 500 }, A);
   const al = (await post("/vs/albums", { date: day(-9), note: "성요셉 수녀회(예시) 교육", monasteryId: mons[0].id }, A)).id;
   for (let i = 0; i < 3; i++) await post(`/vs/albums/${al}/photos`, { data: await pic(`교육 사진 ${i + 1}`, 90 + i * 25) }, A);
@@ -287,12 +290,23 @@ async function vsScenes() {
     await shot("v58 검수 › 택배 입출고(필터링 펼침)", "필터링 펼치기: 내용물 칩을 여러 개 골라 거르기");
     await ev(`document.querySelector(".vs-shipf__clear")?.click(); 1`); await sleep(150); await ev(`document.querySelector(".vs-shipf__tog")?.click(); 1`); await sleep(150);
     await tap("^캘린더 보기$"); await scrollText("택배 입출고"); await shot("v59 검수 › 택배 입출고(캘린더 보기)", "캘린더 보기: 나간 택배·들어온 택배, 칸에 그날 건수, 날짜를 누르면 그날 택배"); await tap("^목록보기$"); });
-  await scene("v25", async () => { await vlogin("thread"); await vs("vs/thread/cut"); await shot("v25 실 › 개별 실봉사(명단)", "일반 봉사자: 봉사자 이름(세례명) 명단만 (숫자·고치기 없음)"); await vlogin("leader"); });
-  await scene("v27", async () => { await vs("vs/thread/cut"); await shot("v27 실 › 개별 실봉사 작업현황(관리자 목록)", "(관리자 목록) 봉사자 | 자른실(수거완료 합계) | 남은실(실타래 작업중), 줄을 누르면 고치기");
-    await ev(`document.querySelector("main tr.vs-tr-btn")?.click(); 1`); await sleep(500); await shot("v26 실 › 개별 실봉사 고치기 창", "(관리자 목록) 진행상태·자른실(작업중/수거완료)·수거 이력·실타래(작업중/전달 완료)·전달 이력·비고"); });
+  await scene("v25", async () => { await vlogin("thread"); await vs("vs/thread/cut"); await shot("v25 실 › 개별 실봉사(명단)", "일반 봉사자: 안내문 + 봉사자 | 자른실 | 남은실 (숫자는 '명단에 숫자 보이기'를 켠 사람만)");
+    await ev(`document.querySelector("main tr.is-mine")?.click(); 1`); await sleep(500); await shot("v25b 실 › 개별 실봉사(내 기록)", "내 줄을 누르면: 내 기록 (보기만, 고칠 수 없음)"); await ev(`document.querySelector("dialog[open]")?.close(); 1`); await sleep(200);
+    await ev(`[...document.querySelectorAll("main tr.vs-tr-btn")].find((t) => !t.classList.contains("is-mine"))?.click(); 1`); await sleep(400); await shot("v25c 실 › 개별 실봉사(다른 사람 줄)", "다른 사람 줄을 누르면: '내 정보만 볼 수 있어요.😊'"); await ev(`document.querySelector("dialog[open]")?.close(); 1`);
+    await vs("vs/inspect/ship"); await shot("v25d 검수 › 택배 입출고(봉사자)", "일반 봉사자: 수도회에서 들어온 완성 묵주 택배만 (목록보기)"); await tap("^캘린더 보기$"); await scrollText("택배 입출고"); await shot("v25e 검수 › 택배 입출고(봉사자 캘린더)", "일반 봉사자: 캘린더 보기 (나간·들어온·전체 칸 없음)"); await tap("^목록보기$");
+    await vs("vs/inspect/records"); await shot("v25f 검수 › 수도회별 검수 기록(봉사자)", "일반 봉사자: 수도회 | 완성 | 반송 (눌러도 아무 일 없음)"); await vlogin("leader"); });
+  await scene("v27", async () => { await vs("vs/thread/cut"); await shot("v27 실 › 개별 실봉사 작업현황(관리자 목록)", "(관리자 목록) 안내문 고치기 · 봉사자 | 자른실(반납 완료 합계) | 남은실(실타래 작업중), '공개' = 명단에 숫자 보임, 줄을 누르면 고치기");
+    await ev(`document.querySelector("main tr.vs-tr-btn")?.click(); 1`); await sleep(500); await shot("v26 실 › 개별 실봉사 고치기 창", "(관리자 목록) 명단에 숫자 보이기 · 진행상태 · 자른실(반납 예정/반납 완료)");
+    await dlgDown("반납 이력"); await shot("v26b 실 › 개별 실봉사 고치기 창(이력)", "반납 이력·전달 이력: '+ … 추가', 접기/펼치기, 날짜 칸이 잘리지 않게"); });
   await scene("v53b", async () => { await vs("vs"); await scrollTo(".vs-cal"); await tap("^\\+ 일정 추가$"); await fill({ "구분": "기타(직접입력)", "구분 이름": "봉헌회", "제목": "성탄 봉헌회" }); await shot("v53b 홈 › 일정 추가 창(기타 직접입력)", "(관리자 목록) 일정 추가: 구분 '기타(직접입력)' → 구분 이름(예: 봉헌회), 날짜 옆 요일"); });
   await scene("v54", async () => { await vs("vs/inspect/cal"); await tap("^\\+ 검수 일정"); await shot("v54 검수 › 검수 일정 만들기 창", "(관리자 목록) 검수 일정 만들기: 끝나는 시간·검수 필요 묵주"); });
-  await scene("v55", async () => { await vs("vs/inspect/result"); await tap("^결과 입력하기$"); await shot("v55 검수 › 검수 결과 창", "검수 결과 기록 창"); });
+  await scene("v55", async () => { await vs("vs/inspect/result"); await tap("^결과 입력하기$"); await shot("v55 검수 › 검수 결과 창", "검수 결과 기록 창");
+    await ev(`(() => { const d = document.querySelector("dialog[open]"), s = d.querySelector(".vs-resl__mon"); s.selectedIndex = 1; const i = d.querySelectorAll(".vs-resl__line input"); i[0].value = "100"; i[1].value = "90"; i[2].value = "20"; i[2].dispatchEvent(new Event("input", { bubbles: true })); return 1; })()`); await sleep(150);
+    await dlgDown("수도회 추가하기"); await shot("v55b 검수 › 검수 결과 창(수도회별 줄)", "(3) 검수 수량 및 결과: 수도회마다 한 줄, 판매 가능 + 판매 불가가 확인보다 많으면 '수량을 초과했어요'(저장 안 됨)");
+    await tap("^수도회 추가하기$", "dialog[open]"); await sleep(150); await dlgDown("수도회 추가하기"); await shot("v55c 검수 › 검수 결과 창(수도회 추가)", "'수도회 추가하기'로 줄을 더함"); });
+  await scene("v63", async () => { await vs("vs/inspect/records"); await shot("v63 검수 › 수도회별 검수 기록(관리자 목록)", "(관리자 목록) 수도회 | 완성 | 반송, 번호순·가나다순, 줄을 누르면 상세");
+    await ev(`[...document.querySelectorAll("main tr.vs-tr-btn")].find((t) => t.textContent.includes(${JSON.stringify(mons[1].name)}))?.click(); 1`); await sleep(800); await shot("v64 검수 › 수도회 검수 기록 상세", "(관리자 목록) 담당자(직원 계정 고르기)·대표 수녀님·연락처·주소(복사)·택배 이력·검수 이력·소통 현황");
+    await ev(`document.querySelectorAll("dialog[open] .vs-fold").forEach((d) => (d.open = true)); 1`); await dlgDown("검수 이력"); await shot("v65 검수 › 수도회 검수 기록 상세(펼침)", "택배 이력·검수 이력 펼치기, 소통 현황 + 추가하기"); });
   await scene("v56", async () => { await vs("vs"); await prof(true); await tap("봉사자 역할 정하기"); await shot("v56 홈 › 봉사자 역할 정하기 창", "(관리자 목록) 봉사자 역할 정하기: 실 / 교육·검수 / 통합"); });
   // 역할별 내 프로필
   for (const [i, [r, t]] of [["thread", "실"], ["edu", "교육·검수"], ["team", "통합"]].entries())

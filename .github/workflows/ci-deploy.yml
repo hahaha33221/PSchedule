@@ -1452,6 +1452,23 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPUT -d '{"target":100,"ok":80,"bad":15,"undone":4}' $B/vs/shifts/$VSH/result)" = 400
           curl -fs -H "$(bearer "$TT")" -XPUT -d '{"attendees":"가, 나","target":100,"ok":80,"bad":15,"undone":5}' $B/vs/shifts/$VSH/result | grep -q '"ok":true'
           curl -fs -H "$(bearer "$TT")" $B/vs/home | node -e 'const d=JSON.parse(require("fs").readFileSync(0));const x=d.shifts.find(s=>s.id=='$VSH');if(x.result.ok!==80||x.result.attendees!=="가, 나"||d.stats.done<95)process.exit(1)'
+          # 2026-12-15 검수 결과 = 수도회마다 한 줄 (판매 가능 + 판매 불가 > 확인이면 400, 같은 수도회 두 줄 400), 합계는 target·ok·bad·undone 으로, 수도회별 검수 기록에 이어짐
+          RM1=$(curl -fs -H "$(bearer "$TT")" $B/vs/inspect | node -pe 'JSON.parse(require("fs").readFileSync(0)).monasteries[0].id')
+          RM2=$(curl -fs -H "$(bearer "$TT")" $B/vs/inspect | node -pe 'JSON.parse(require("fs").readFileSync(0)).monasteries[1].id')
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPUT -d '{"lines":[{"monasteryId":'$RM1',"checked":10,"ok":8,"bad":3}]}' $B/vs/shifts/$VSH/result)" = 400
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPUT -d '{"lines":[{"monasteryId":'$RM1',"checked":1},{"monasteryId":'$RM1',"checked":1}]}' $B/vs/shifts/$VSH/result)" = 400
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPUT -d '{"lines":[{"monasteryId":"","checked":1}]}' $B/vs/shifts/$VSH/result)" = 400
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPUT -d '{"lines":[]}' $B/vs/shifts/$VSH/result)" = 400
+          curl -fs -H "$(bearer "$TT")" -XPUT -d '{"attendees":"가, 나","lines":[{"monasteryId":'$RM1',"checked":60,"ok":50,"bad":5},{"monasteryId":'$RM2',"checked":40,"ok":30,"bad":10}]}' $B/vs/shifts/$VSH/result | grep -q '"ok":true'
+          curl -fs -H "$(bearer "$TT")" $B/vs/inspect | node -e 'const d=JSON.parse(require("fs").readFileSync(0)),x=d.shifts.find(s=>s.id=='$VSH').result,r=d.monRecords.find(m=>m.id=='$RM1');if(x.target!==100||x.ok!==80||x.bad!==15||x.undone!==5||x.mons.length!==2||x.mons[0].monasteryId!=='$RM1'||r.done<50||r.back<5||d.monRecords.length!==d.monasteries.length)process.exit(1)'
+          curl -fs -H "$(bearer "$TT")" $B/vs/mon-record/$RM1 | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(!d.inspections.some(i=>i.src==="result"&&i.checked===60&&i.ok===50)||!Array.isArray(d.ships)||!Array.isArray(d.notes)||!Array.isArray(d.staff))process.exit(1)'
+          STF=$(curl -fs -H "$(bearer "$TT")" $B/vs/mon-record/$RM1 | node -pe 'JSON.parse(require("fs").readFileSync(0)).staff[0].id')
+          curl -fs -H "$(bearer "$TT")" -XPUT -d '{"userId":'$STF'}' $B/vs/mon-record/$RM1/manager | grep -q '"managerId":'$STF
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPUT -d '{"userId":'$VBID'}' $B/vs/mon-record/$RM1/manager)" = 400
+          MN=$(curl -fs -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-14","body":"전화함"}' $B/vs/mon-record/$RM1/notes | node -pe 'JSON.parse(require("fs").readFileSync(0)).id')
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-14","body":""}' $B/vs/mon-record/$RM1/notes)" = 400
+          curl -fs -H "$(bearer "$TT")" $B/vs/mon-record/$RM1 | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(d.managerId!=='$STF'||d.notes.length!==1||d.notes[0].body!=="전화함")process.exit(1)'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XDELETE $B/vs/mon-notes/$MN)" = 204
           curl -fs -H "$H" -XPUT -d '{"logins":[]}' $B/vs/inspectors | grep -q '"inspectors":\[\]'
           # 지난 교육(예전 기록을 그대로 읽음): 수도회마다 visits(날짜·다녀온 사람·참석·결과·방문 사진), 홈 캘린더 택배 = ship.all, 연락처는 안 나감
           curl -fs -H "$(bearer "$TT")" $B/vs/edu | node -e 'const s=require("fs").readFileSync(0,"utf8"),d=JSON.parse(s);if(!d.monasteries.every(m=>Array.isArray(m.visits)&&typeof m.cover==="boolean")||/"contact"|"phone"/.test(s))process.exit(1)'
@@ -1513,7 +1530,10 @@ jobs:
           curl -fs -H "$H" -XPUT -d '{"logins":[]}' $B/vs/admins | grep -q '"admins":\[\]'
           # 택배 입출고는 관리자 목록만: 일반 팀 봉사자에게는 홈·검수 응답에 택배가 없음, 쓰기도 403
           curl -fs -H "$(bearer "$TT")" $B/vs/home | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(d.admin||d.ship!==null)process.exit(1)'
-          curl -fs -H "$(bearer "$TT")" $B/vs/inspect | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(d.ship!==null||!Array.isArray(d.shifts))process.exit(1)'
+          # 2026-12-15: 봉사자 택배 입출고 = 들어온 완성 묵주 택배만 (비고 없음), 수도회 상세는 관리자 목록만
+          curl -fs -H "$(bearer "$TT")" $B/vs/inspect | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(!d.ship.limited||!d.ship.all.every(s=>s.dir==="in"&&/완성/.test(s.contents)&&!/불량/.test(s.contents)&&!("note" in s))||!Array.isArray(d.shifts)||!d.monRecords.every(m=>Object.keys(m).join()==="id,no,name,done,back"))process.exit(1)'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" $B/vs/mon-record/$RM1)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-14","body":"x"}' $B/vs/mon-record/$RM1/notes)" = 403
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-13","dir":"in","party":"x","contents":"실타래"}' $B/vs/ship)" = 403
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$TT")" -XPOST -d '{"date":"2026-12-13","kind":"edu","title":"x"}' $B/vs/events)" = 403
           # 교육 사진 올리기는 팀 봉사자 누구나(올린 사람이 묶음에 남음), 묶음 고치기·지우기·사진 지우기는 관리자 목록만, 직원 관리자 미리보기는 못 올림
@@ -1565,7 +1585,15 @@ jobs:
 
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$VBT")" -XDELETE $B/vs/thread-status/$VR1)" = 403
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$VBT")" -XPOST -d '{"dir":1}' $B/vs/thread-status/$VR1/move)" = 403
-          curl -fs -H "$(bearer "$VBT")" $B/vs/thread | node -e 'const d=JSON.parse(require("fs").readFileSync(0)),r=d.status;if(d.teamUsers||r.length!==2||r[0].id!=='$VR1'||r[0].person!=="가나다 미카엘"||Object.keys(r[0]).join()!=="id,person"||Object.keys(r[1]).join()!=="id,person")process.exit(1)'
+          # 2026-12-15: 봉사자 명단 = 내 줄은 mine + 내 기록, 남의 줄은 이름만 ('명단에 숫자 보이기'를 켜면 자른실·남은실 숫자도), 계정·아이디는 안 나감
+          curl -fs -H "$(bearer "$VBT")" $B/vs/thread | node -e 'const d=JSON.parse(require("fs").readFileSync(0)),r=d.status;if(d.teamUsers||r.length!==2||r[0].id!=='$VR1'||r[0].person!=="가나다 미카엘"||!r[0].mine||r[0].yarnWork!==111||r[0].yarnLogs.length!==1||"login" in r[0]||"userId" in r[0]||Object.keys(r[1]).join()!=="id,person")process.exit(1)'
+          curl -fs -H "$(bearer "$TT")" -XPUT -d '{"person":"라마바 마리아","shown":true,"yarnWork":"7","cutLogs":[{"date":"2026-12-03","qty":42}]}' $B/vs/thread-status/$VR2 | grep -q '"ok":true'
+          curl -fs -H "$(bearer "$VBT")" $B/vs/thread | node -e 'const r=JSON.parse(require("fs").readFileSync(0)).status.find(x=>x.id=='$VR2');if(Object.keys(r).join()!=="id,person,shown,cutDone,yarnWork"||r.cutDone!==42||r.yarnWork!==7)process.exit(1)'
+          curl -fs -H "$(bearer "$TT")" $B/vs/thread | node -e 'const r=JSON.parse(require("fs").readFileSync(0)).status.find(x=>x.id=='$VR2');if(r.shown!==true||r.working!=="작업중 10타래")process.exit(1)'
+          # 개별 실봉사 안내문: 관리자 목록만 적음, 봉사자는 봄
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$VBT")" -XPUT -d '{"text":"x"}' $B/vs/thread-notice)" = 403
+          curl -fs -H "$(bearer "$TT")" -XPUT -d '{"text":"기록 공개는 담당자에게 알려 주세요"}' $B/vs/thread-notice | grep -q '"notice"'
+          curl -fs -H "$(bearer "$VBT")" $B/vs/thread | node -e 'if(JSON.parse(require("fs").readFileSync(0)).notice!=="기록 공개는 담당자에게 알려 주세요")process.exit(1)'
           # 감사카드: 퍼즐 조각 = 팀 봉사자 계정 (번호·id·이름만, 아이디·연락처 없음)
           curl -fs -H "$(bearer "$VBT")" $B/vs/comm | node -e 'const d=JSON.parse(require("fs").readFileSync(0)),t=d.thanks;if(!t.length||t[0].no!==1||!t.some(x=>x.id=='$VBID')||t.some(x=>Object.keys(x).join()!=="no,id,name"))process.exit(1)'
           curl -fs -H "$(bearer "$TT")" -XPOST -d '{"dir":-1}' $B/vs/thread-status/$VR2/move | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(d.status[0].id!=='$VR2')process.exit(1)'

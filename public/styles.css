@@ -2956,3 +2956,70 @@ button.vs-piece:focus-visible path { stroke: #1864ab; stroke-width: 5; }
 .vs-names td { padding: 11px 14px; border-bottom: 1px solid var(--line); }
 .vs-names tr:last-child td { border-bottom: 0; }
 .vs-names { display: table !important; } .vs-names thead { display: table-header-group !important; } .vs-names tbody { display: table-row-group !important; } .vs-names tr { display: table-row !important; } .vs-names th, .vs-names td { display: table-cell !important; width: auto !important; }
+
+/* ---- 2026-12-15 수정사항 v0.3 ---- */
+/* 개별 실봉사: 이력 날짜 칸이 휴대폰에서 '2026.'으로 잘리지 않게 날짜 칸을 넓힘 */
+.vs-th-log { grid-template-columns: minmax(136px, 1.5fr) minmax(56px, 1fr) 34px; gap: 5px; }
+.vs-th-log .vs-th-x { width: 36px; min-width: 36px; height: 40px; padding: 0; font-size: 18px; line-height: 1; }
+.vs-th-log .vs-th-x { width: 34px; min-width: 34px; }
+@media (max-width: 420px) { .vs-th-box { padding: 10px 8px; } .vs-th-log:not(.vs-th-log--ro) .vs-th-q > span { display: none; } .vs-th-log .vs-th-q .input { padding-left: 4px; padding-right: 4px; text-align: center; } }
+.vs-th-log--ro { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+.vs-th-log .vs-th-dt { padding-left: 8px; padding-right: 6px; }
+.vs-th-date { font-weight: 600; color: #2f3a26; }
+.vs-th-ro { min-height: 40px; flex: 1; }
+.vs-th-ro-in { display: flex; align-items: center; min-height: 44px; background: #f7f7f2; }
+.vs-th-sec { display: grid; gap: 8px; }
+.vs-th-sec__t { display: block; padding: 6px 10px; border-radius: 10px; background: #8fcb6e; color: #10300a; text-align: center; font-size: 14px; }
+.vs-th-loghead { flex-wrap: wrap; }
+.vs-th-loghead > b { margin-right: auto; }
+.vs-th-tog { font-size: 13px; }
+.vs-th-st--shown { background: #e3ecfb; color: #234a8a; }
+.vs-th-notice { display: grid; gap: 6px; justify-items: center; margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; border: 1.5px solid #d8e6c4; background: #fbfdf7; text-align: center; font-size: 14px; }
+.vs-th-notice p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.vs-th-notice.is-empty p { color: var(--muted, #6b7280); }
+.vs-names--3 th.vs-num, .vs-names--3 td.vs-num { text-align: right; white-space: nowrap; }
+.vs-names--3 tr.vs-tr-btn { cursor: pointer; }
+.vs-names--3 tr.is-mine td { font-weight: 700; background: #f3f9ea; }
+.vs-th-me { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: #8fcb6e; color: #10300a; font-size: 11px; font-style: normal; vertical-align: middle; }
+@media (max-width: 640px) { .vs-names--3 th, .vs-names--3 td { padding-left: 8px !important; padding-right: 8px !important; } }
+
+/* 검수 결과: 수도회별 줄 */
+.vs-resl { display: grid; gap: 10px; }
+.vs-resl__line { display: grid; gap: 8px; padding: 10px; border-radius: 10px; background: #fff; border: 1px solid #e1ebd2; }
+.vs-resl__row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.vs-resl__row .input.vs-res-in { width: 88px; flex: none; text-align: center; }
+.vs-resl__mon { flex: 1 1 150px; min-width: 0; max-width: 100%; }
+.vs-resl__mid { font-size: 13px; color: #4b5a3d; }
+.vs-resl__over { margin: 0; color: #c62828; font-weight: 700; font-size: 13px; }
+.vs-resl__line .vs-del { justify-self: end; }
+.vs-resl__add { width: 100%; }
+.vs-res__mons { flex-basis: 100%; margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; font-size: 13px; }
+
+/* 수도회별 검수 기록 */
+.vs-rec-sort { display: inline-flex; gap: 4px; }
+.vs-rec-sort__b { min-height: 36px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; font: inherit; font-size: 14px; color: #4b5a3d; cursor: pointer; }
+.vs-rec-sort__b.is-on { background: #dff0cf; color: #1f3a12; font-weight: 700; }
+.vs-mrec { min-width: 0; }
+.vs-mrec__two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.vs-mrec__f { display: grid; gap: 4px; min-width: 0; }
+.vs-mrec__l { font-size: 13px; font-weight: 700; color: #2f3a26; }
+.vs-mrec__v { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vs-mrec__box { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 44px; padding: 6px 10px; border-radius: 10px; border: 1.5px solid #b7d297; background: #fff; overflow-wrap: anywhere; }
+.vs-copy { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; border: 1px solid #d8e6c4; background: #fff; color: #2f3a26; cursor: pointer; }
+.vs-copy svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.vs-copy:disabled { opacity: .4; cursor: default; }
+.vs-fold { border-top: 1px solid var(--line, #e5e7eb); padding-top: 8px; }
+.vs-fold > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; list-style: none; }
+.vs-fold > summary::-webkit-details-marker { display: none; }
+.vs-fold__tg { margin-left: auto; font-size: 13px; color: #4b5a3d; }
+.vs-fold__tg::after { content: "펼치기"; }
+.vs-fold[open] .vs-fold__tg::after { content: "접기"; }
+.vs-fold__body { display: grid; gap: 8px; padding: 4px 0 6px; }
+.vs-mrec__list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 14px; }
+.vs-mrec__list li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.vs-mrec__notes { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.vs-mrec__notes li { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; border: 1px solid #d8e6c4; background: #fff; }
+.vs-mrec__notes p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.vs-mrec__notes .vs-del { justify-self: end; }
+@media (max-width: 420px) { .vs-mrec__two { grid-template-columns: 1fr; } }
+.vs-recs td:first-child { overflow-wrap: anywhere; }
