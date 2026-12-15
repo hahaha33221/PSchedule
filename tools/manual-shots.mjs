@@ -296,7 +296,7 @@ async function vsScenes() {
     await vs("vs/inspect/ship"); await shot("v25d 검수 › 택배 입출고(봉사자)", "일반 봉사자: 수도회에서 들어온 완성 묵주 택배만 (목록보기)"); await tap("^캘린더 보기$"); await scrollText("택배 입출고"); await shot("v25e 검수 › 택배 입출고(봉사자 캘린더)", "일반 봉사자: 캘린더 보기 (나간·들어온·전체 칸 없음)"); await tap("^목록보기$");
     await vs("vs/inspect/records"); await shot("v25f 검수 › 수도회별 검수 기록(봉사자)", "일반 봉사자: 수도회 | 완성 | 반송 (눌러도 아무 일 없음)"); await vlogin("leader"); });
   await scene("v27", async () => { await vs("vs/thread/cut"); await shot("v27 실 › 개별 실봉사 작업현황(관리자 목록)", "(관리자 목록) 안내문 고치기 · 봉사자 | 자른실(반납 완료 합계) | 남은실(실타래 작업중), '공개' = 명단에 숫자 보임, 줄을 누르면 고치기");
-    await ev(`document.querySelector("main tr.vs-tr-btn")?.click(); 1`); await sleep(500); await shot("v26 실 › 개별 실봉사 고치기 창", "(관리자 목록) 명단에 숫자 보이기 · 진행상태 · 자른실(반납 예정/반납 완료)");
+    await ev(`document.querySelector("main tr.vs-tr-btn")?.click(); 1`); await sleep(500); await shot("v26 실 › 개별 실봉사 고치기 창", "(관리자 목록) 명단에 숫자 보이기 · 자른실(반납 예정/반납 완료)");
     await dlgDown("반납 이력"); await shot("v26b 실 › 개별 실봉사 고치기 창(이력)", "반납 이력·전달 이력: '+ … 추가', 접기/펼치기, 날짜 칸이 잘리지 않게"); });
   await scene("v53b", async () => { await vs("vs"); await scrollTo(".vs-cal"); await tap("^\\+ 일정 추가$"); await fill({ "구분": "기타(직접입력)", "구분 이름": "봉헌회", "제목": "성탄 봉헌회" }); await shot("v53b 홈 › 일정 추가 창(기타 직접입력)", "(관리자 목록) 일정 추가: 구분 '기타(직접입력)' → 구분 이름(예: 봉헌회), 날짜 옆 요일"); });
   await scene("v54", async () => { await vs("vs/inspect/cal"); await tap("^\\+ 검수 일정"); await shot("v54 검수 › 검수 일정 만들기 창", "(관리자 목록) 검수 일정 만들기: 끝나는 시간·검수 필요 묵주"); });

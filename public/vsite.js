@@ -557,17 +557,9 @@
   //  명단 위 <안내문> = 관리자가 적는 글. 남의 줄을 누르면 '내 정보만 볼 수 있어요.😊', 내 줄은 읽기 전용 창
   //  관리자 목록: 작업현황 표, 줄을 누르면 '개별 실봉사 고치기' (자른실 = 반납 예정 / 반납 완료 합계 + 반납 이력, 실타래 = 작업중 / 총 합계 + 전달 이력)
   //  표의 자른실 = 반납 완료 합계(반납 예정이 있으면 아래 작게), 남은실 = 실타래 작업중(타래). 새 값이 아직 없는 줄은 예전 글(cut·remain)
-  const TH_STATE = { work: "작업중", collect: "수거중", idle: "미진행" };
   const thNew = (r) => !!(r.cutLogs?.length || r.yarnLogs?.length || r.cutWork != null || r.yarnWork != null);
   const thCut = (r) => (r.cutLogs?.length || r.cutWork != null ? h("span", { class: "vs-th-cell" }, [`${num(r.cutDone || 0)}개`, r.cutWork != null ? h("small", { text: `반납 예정 ${num(r.cutWork)}개` }) : null]) : r.cut || "-");
   const thRemain = (r) => (r.yarnWork != null ? `${num(r.yarnWork)}타래` : thNew(r) ? "-" : r.remain || "-");
-  // 진행상태 3단추 (다시 누르면 풂)
-  const stateSeg = (cur) => {
-    let v = cur || "";
-    const box = h("div", { class: "vs-th-state", role: "group", "aria-label": "진행상태" });
-    const draw = () => box.replaceChildren(...Object.entries(TH_STATE).map(([k, t]) => h("button", { type: "button", class: "vs-th-state__b" + (v === k ? " is-on" : ""), "aria-pressed": String(v === k), text: t, onclick: () => { v = v === k ? "" : k; draw(); } })));
-    draw(); box.val = () => v; return box;
-  };
   // 자른실 / 실타래 칸: [반납 예정·작업중 | 반납 완료·총 합계(자동)] + 이력(날짜·수) '+ … 추가'·지우기, 접기/펼치기
   //  o.ro = 읽기 전용 (봉사자 본인 창: 칸은 글로만, 추가·지우기 없음)
   const workLog = (r, o) => {
@@ -631,12 +623,11 @@
       { key: "person", label: "이름(세례명)", value: r?.person || "", max: 60, hint: "비우면 계정 이름. 예: 홍길동 미카엘" },
       ...(old(r) ? [{ key: "old", build: () => Object.assign(h("p", { class: "vs-muted vs-th-old", text: old(r) }), { val: () => null }) }] : []),
       { key: "shown", label: "명단에 숫자 보이기 (봉사자 명단에 자른실·남은실 숫자가 보여요)", type: "check", value: !!r?.shown },
-      { key: "state", label: "진행상태", build: () => stateSeg(r?.state) },
       { key: "cut", build: () => thSec("자른실", workLog(r, TH_CUT)) },
       { key: "yarn", build: () => thSec("실타래", workLog(r, TH_YARN)) },
       { key: "note", label: "비고", value: r?.note || "", max: 300 }
     ], async (v) => {
-      const body = { userId: v.userId, person: v.person, shown: v.shown, state: v.state, cutWork: v.cut.work, yarnWork: v.yarn.work, cutLogs: v.cut.logs, yarnLogs: v.yarn.logs, note: v.note };
+      const body = { userId: v.userId, person: v.person, shown: v.shown, cutWork: v.cut.work, yarnWork: v.yarn.work, cutLogs: v.cut.logs, yarnLogs: v.yarn.logs, note: v.note };
       await C.api(r ? `/vs/thread-status/${r.id}` : "/vs/thread-status", { method: r ? "PUT" : "POST", body }); C.toast("저장했어요."); reload();
     });
     const move = async (r, dir) => { await act(() => C.api(`/vs/thread-status/${r.id}/move`, { method: "POST", body: { dir } })); reload(); };
@@ -644,7 +635,7 @@
     return card([head("개별 실봉사", btn("+ 개별 실봉사 기록 추가", () => form(null), "btn btn--primary btn--sm")),
       thNotice(d, reload),
       h("p", { class: "vs-muted", text: "줄을 누르면 작업 정보를 고칠 수 있어요. 자른실 = 반납 완료 합계, 남은실 = 실타래 작업중. '공개' 줄만 봉사자 명단에 숫자가 보여요." }),
-      table([{ label: "봉사자", get: (r) => h("span", { class: "vs-th-who" }, [r.person, r.state ? h("span", { class: `vs-th-st vs-th-st--${r.state}`, text: TH_STATE[r.state] }) : null, r.shown ? h("span", { class: "vs-th-st vs-th-st--shown", text: "공개" }) : null]) }, { label: "자른실", cls: "vs-num", get: thCut }, { label: "남은실", cls: "vs-num", get: thRemain }], rows,
+      table([{ label: "봉사자", get: (r) => h("span", { class: "vs-th-who" }, [r.person, r.shown ? h("span", { class: "vs-th-st vs-th-st--shown", text: "공개" }) : null]) }, { label: "자른실", cls: "vs-num", get: thCut }, { label: "남은실", cls: "vs-num", get: thRemain }], rows,
         { onRow: (r) => form(r), rowLabel: (r) => `${r.person} 고치기`, empty: "아직 실봉사자 현황이 없어요.", actions: (r) => acts(r, rows.indexOf(r)) })]);
   }
 

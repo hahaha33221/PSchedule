@@ -1579,9 +1579,11 @@ jobs:
           test "$(VC -XPUT -d '{"userId":'$VBID',"person":"가나다 미카엘","state":"boss"}' $B/vs/thread-status/$VR1)" = 400
           test "$(VC -XPUT -d '{"userId":'$VBID',"person":"가나다 미카엘","cutLogs":[{"date":"2026-13-40","qty":1}]}' $B/vs/thread-status/$VR1)" = 400
           curl -fs -H "$(bearer "$TT")" -XPUT -d '{"userId":'$VBID',"person":"가나다 미카엘","state":"collect","cutWork":"1200","yarnWork":"111","note":"메모","cutLogs":[{"date":"2026-12-03","qty":100},{"date":"2026-12-10","qty":"236"},{"date":"","qty":""}],"yarnLogs":[{"date":"2026-12-01","qty":150}]}' $B/vs/thread-status/$VR1 | grep -q '"ok":true'
-          curl -fs -H "$(bearer "$TT")" $B/vs/thread | node -e 'const d=JSON.parse(require("fs").readFileSync(0)),r=d.status.find(x=>x.id=='$VR1');if(r.state!=="collect"||r.cutWork!==1200||r.yarnWork!==111||r.cutDone!==336||r.yarnDone!==150||r.cutLogs.length!==2||r.cut!=="3100"||r.remain!=="111타래"||r.note!=="메모")process.exit(1)'
+          curl -fs -H "$(bearer "$TT")" $B/vs/thread | node -e 'const d=JSON.parse(require("fs").readFileSync(0)),r=d.status.find(x=>x.id=='$VR1');if("state" in r||r.cutWork!==1200||r.yarnWork!==111||r.cutDone!==336||r.yarnDone!==150||r.cutLogs.length!==2||r.cut!=="3100"||r.remain!=="111타래"||r.note!=="메모")process.exit(1)'
           curl -fs -H "$(bearer "$TT")" -XPUT -d '{"userId":'$VBID',"person":"가나다 미카엘","cutWork":"","cutLogs":[]}' $B/vs/thread-status/$VR1 | grep -q '"ok":true'
-          curl -fs -H "$(bearer "$TT")" $B/vs/thread | node -e 'const d=JSON.parse(require("fs").readFileSync(0)),r=d.status.find(x=>x.id=='$VR1');if(r.cutWork!==null||r.cutDone!==0||r.yarnDone!==150||r.state!=="collect")process.exit(1)'
+          curl -fs -H "$(bearer "$TT")" $B/vs/thread | node -e 'const d=JSON.parse(require("fs").readFileSync(0)),r=d.status.find(x=>x.id=='$VR1');if(r.cutWork!==null||r.cutDone!==0||r.yarnDone!==150||"state" in r)process.exit(1)'
+          # 진행상태는 2026-12-15 에 화면·응답에서 뺐지만 DB 칸·값은 그대로 남음
+          DATA=/tmp/ps/pschedule.db node --disable-warning=ExperimentalWarning -e 'const {DatabaseSync}=require("node:sqlite");if(new DatabaseSync(process.env.DATA).prepare("SELECT state FROM vs_thread_status WHERE id = ?").get('$VR1').state!=="collect")process.exit(1)'
 
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$VBT")" -XDELETE $B/vs/thread-status/$VR1)" = 403
           test "$(curl -s -o /dev/null -w '%{http_code}' -H "$(bearer "$VBT")" -XPOST -d '{"dir":1}' $B/vs/thread-status/$VR1/move)" = 403

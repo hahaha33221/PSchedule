@@ -407,7 +407,8 @@ export function createVsite(db, h) {
   const threadStatus = (admin = true, uid = null) => {
     const rows = db.prepare("SELECT s.id, s.user_id AS userId, s.person, s.cut, s.remain, s.working, s.note, s.state, s.cut_work AS cutWork, s.yarn_work AS yarnWork, s.shown, u.login FROM vs_thread_status s LEFT JOIN users u ON u.id = s.user_id ORDER BY s.sort, s.id").all();
     const logs = db.prepare("SELECT id, status_id, kind, date, qty FROM vs_thread_log ORDER BY date, id").all();
-    const full = (r) => {
+    // 진행상태(state)는 2026-12-15 에 화면에서 뺌: DB 칸·값은 그대로 두고 응답에 넣지 않음 (PUT 이 state 를 안 보내면 그대로 남음)
+    const full = ({ state, ...r }) => {
       const of = (k) => logs.filter((l) => l.status_id === r.id && l.kind === k).map((l) => ({ date: l.date, qty: l.qty }));
       const cutLogs = of("cut"), yarnLogs = of("yarn");
       return { ...r, shown: !!r.shown, cutLogs, yarnLogs, cutDone: cutLogs.reduce((n, l) => n + l.qty, 0), yarnDone: yarnLogs.reduce((n, l) => n + l.qty, 0) };
