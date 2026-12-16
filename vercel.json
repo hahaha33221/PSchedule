@@ -50,7 +50,7 @@
       ]
     },
     {
-      "source": "/manifest.webmanifest",
+      "source": "/(manifest|manifest-staff).webmanifest",
       "headers": [
         {
           "key": "Content-Type",

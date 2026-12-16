@@ -3023,3 +3023,28 @@ button.vs-piece:focus-visible path { stroke: #1864ab; stroke-width: 5; }
 .vs-mrec__notes .vs-del { justify-self: end; }
 @media (max-width: 420px) { .vs-mrec__two { grid-template-columns: 1fr; } }
 .vs-recs td:first-child { overflow-wrap: anywhere; }
+
+/* ---------- 직원 주소 로그인 (P-Schedule, 2026-12-16): 봉사자 화면과 아예 다른 업무용 디자인 ---------- */
+.auth--staff { --staff-bg: #14213d; display: grid; grid-template-columns: 1fr; align-content: center; justify-items: center; gap: 28px; padding: calc(32px + env(safe-area-inset-top)) 18px 32px;
+  background: radial-gradient(1200px 600px at 15% -10%, #2b3f6b 0%, transparent 60%), linear-gradient(160deg, #14213d 0%, #1b2a4a 55%, #0f1830 100%); color: #e8edf7; }
+.auth-staff__brand { width: min(100%, 400px); display: grid; gap: 10px; }
+.auth-staff__mark { display: flex; align-items: center; gap: 10px; }
+.auth-staff__logo { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: #9db8ff; color: #14213d; font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+.auth-staff__kicker { font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #9fb0d4; }
+.auth-staff__name { margin: 4px 0 0; font-size: clamp(36px, 9vw, 60px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; color: #fff; }
+.auth-staff__sub { margin: 0; font-size: 15px; color: #b9c6e2; letter-spacing: .01em; }
+.auth-staff__pts { display: none; margin: 18px 0 0; padding: 0; list-style: none; gap: 10px; font-size: 15px; color: #cfd8ec; }
+.auth-staff__pts li { display: flex; align-items: center; gap: 10px; }
+.auth-staff__pts li::before { content: ""; width: 6px; height: 6px; border-radius: 2px; background: #9db8ff; }
+.auth--staff .auth__card { width: min(100%, 400px); --surface: #ffffff; --surface-2: #f1f3f8; --line: #dfe3ec; --ink: #141a2b; --ink-2: #44506a; --muted: #7d879c; --primary: #1f3a8a; --primary-soft: #e6ecfa;
+  background: #fff; color: var(--ink); border: 0; border-radius: 16px; box-shadow: 0 24px 60px rgba(4, 10, 30, .45); }
+.auth--staff .auth__card .auth__title { font-size: 22px; }
+.auth--staff .auth__card input:not([type="checkbox"]) { background: #fff; color: var(--ink); border-color: var(--line); }
+.auth--staff .btn--primary { background: #1f3a8a; border-color: #1f3a8a; color: #fff; }
+.auth--staff .btn--primary:hover { background: #172d6e; }
+@media (min-width: 900px) {
+  .auth--staff { grid-template-columns: minmax(0, 1fr) minmax(0, 440px); align-items: center; justify-items: stretch; gap: 64px; padding: 48px clamp(48px, 8vw, 120px); }
+  .auth-staff__brand { width: auto; max-width: 560px; }
+  .auth-staff__pts { display: grid; }
+  .auth--staff .auth__card { justify-self: end; padding: 40px 36px; }
+}

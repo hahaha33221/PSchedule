@@ -477,7 +477,14 @@
   async function loadSite() {
     try { const r = await fetch(API + "/site").then((x) => (x.ok ? x.json() : null)); if (r) Object.assign(SITE, { site: r.site || "", staffUrl: r.staffUrl || SITE.staffUrl, volUrl: r.volUrl || SITE.volUrl }); }
     catch { /* 인터넷이 안 되면 주소 이름으로만 판단 */ const host = location.hostname; SITE.site = host === SITE.staffUrl.replace(/^https:\/\//, "") ? "staff" : host === SITE.volUrl.replace(/^https:\/\//, "") ? "vol" : ""; }
-    if (SITE.site === "staff") TITLE = "2027 WYD 묵주만들기 직원";
+    // 직원 주소 = 'P-Schedule' (이름·홈 화면 앱 이름·manifest·theme-color 를 직원 것으로), 봉사자 주소·제한 없는 주소 = 봉사자 이름 그대로
+    if (SITE.site === "staff") {
+      TITLE = "P-Schedule";
+      document.title = TITLE;
+      document.querySelector('link[rel="manifest"]')?.setAttribute("href", "/manifest-staff.webmanifest");
+      document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute("content", TITLE);
+      document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.content = STAFF_COLOR; m.dataset.base = STAFF_COLOR; });
+    }
     document.documentElement.dataset.site = SITE.site || "any";
   }
   async function busy(btn, fn) {
@@ -836,7 +843,21 @@
       m.content = on ? (team ? "#8fd16a" : "#ffd43b") : m.dataset.base;
     });
   }
-  const authBrand = () => h("div", { class: "brand brand--lg" }, [h("img", { src: "favicon.svg", alt: "" }), h("span", { text: TITLE })]);
+  const authBrand = () => (SITE.site === "staff" ? null : h("div", { class: "brand brand--lg" }, [h("img", { src: "favicon.svg", alt: "" }), h("span", { text: TITLE })]));
+  // 로그인 화면 틀: 직원 주소는 P-Schedule 업무용 디자인(짙은 남색 바탕, 넓은 화면은 왼쪽 브랜드 · 오른쪽 흰 카드, 휴대폰은 위아래), 그 밖은 봉사자 화면 그대로
+  const STAFF_COLOR = "#14213d";
+  function authShell(card) {
+    if (SITE.site !== "staff") return h("main", { class: "auth" }, card);
+    return h("main", { class: "auth auth--staff" }, [
+      h("section", { class: "auth-staff__brand", "aria-label": "P-Schedule" }, [
+        h("div", { class: "auth-staff__mark" }, [h("span", { class: "auth-staff__logo", "aria-hidden": "true", text: "P" }), h("span", { class: "auth-staff__kicker", text: "WYD Seoul 2027" })]),
+        h("p", { class: "auth-staff__name", text: "P-Schedule" }),
+        h("p", { class: "auth-staff__sub", text: "WYD Seoul 2027 · Rosary Team Workspace" }),
+        h("ul", { class: "auth-staff__pts" }, ["일정 · 회의 · 할 일", "입출고 · 재고 · 수도회 관리", "봉사자 운영"].map((t) => h("li", { text: t })))
+      ]),
+      card
+    ]);
+  }
   function renderLogin(message, as, keepId) {
     document.title = TITLE;
     // 직원 주소 = 직원 로그인만, 봉사자 주소 = 부서·팀 봉사자만 (예전에 기억한 종류가 이 주소와 안 맞으면 무시)
@@ -895,7 +916,7 @@
         }
       });
     });
-    app.replaceChildren(h("main", { class: "auth" }, form));
+    app.replaceChildren(authShell(form));
     (keepId || savedId ? pw : login).focus();
   }
   // 봉사자 주소 아래 작은 안내: 직원은 직원용 주소로
@@ -950,12 +971,12 @@
 
   function renderForcedPassword() {
     const card = h("div", { class: "auth__card stack" }, [
-      h("div", { class: "brand brand--lg" }, [h("img", { src: "favicon.svg", alt: "" }), h("span", { text: TITLE })]),
+      authBrand(),
       h("h1", { class: "auth__title", text: `${state.user.name}님, 반가워요` }),
       passwordForm(render, true),
       h("button", { class: "btn btn--ghost btn--block", type: "button", text: "로그아웃", onclick: () => logout() })
     ]);
-    app.replaceChildren(h("main", { class: "auth" }, card));
+    app.replaceChildren(authShell(card));
   }
 
   async function logout(expired, note) {
