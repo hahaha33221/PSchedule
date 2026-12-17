@@ -691,6 +691,7 @@
 
   /* ---------- 홈 화면 기도 소리: 기본은 켜짐, 홈 맨 위 막대에서 켜기/끄기·소리 크기 (이 기기에 기억) ---------- */
   // 로그인한 뒤(앱 자동 로그인 포함) 처음 보이는 홈 화면에서만. 로그인 화면은 조용함. 다른 메뉴로 가면 멈추고 그 뒤로는 다시 안 나옴
+  // 묵주만들기(봉사자) 주소·봉사자 계정은 배경음: 다른 메뉴로 가도 멈추지 않고, 막대는 화면마다 맨 위에 그대로 (로그아웃하면 멈춤)
   // 로그인 버튼을 누를 때 소리를 미리 깨워 둠(prime) → 홈에 들어가자마자 나옴
   // 휴대폰·대부분 브라우저는 들어오자마자 소리를 내는 것을 막음 → 막히면 화면을 처음 누를 때(손을 뗄 때) 시작
   // 아이폰은 웹에서 audio.volume 을 바꿀 수 없음 → 그때만 Web Audio 의 소리 크기(gain)로 조절
@@ -702,7 +703,8 @@
     // 로그인 뒤 처음 보이는 화면(홈): 그 주소에 있는 동안만. 처음 1.5초 안의 주소 바뀜(#/today 등으로 옮겨 가기)은 같은 홈으로 봄
     let home = null; // { hash, at, done, bar }
     const mainEl = () => document.getElementById("main");
-    const onHome = () => !!(home && !home.done && !onAuth() && mainEl() && location.hash === home.hash);
+    const background = () => SITE.site === "vol" || (SITE.site !== "staff" && state.user?.role === "volunteer");
+    const onHome = () => !!(home && !home.done && !onAuth() && mainEl() && (background() || location.hash === home.hash));
     const active = () => onHome();
     let primed = false;
     const volumeFixed = (() => { try { const t = new Audio(); t.volume = 0.5; return t.volume !== 0.5; } catch { return true; } })();
@@ -784,12 +786,12 @@
     let queued = false;
     function check() {
       queued = false;
-      if (onAuth()) { home = null; return; }
+      if (onAuth()) { if (home) { disarm(); stop(); } home = null; return; }
       const m = mainEl();
       if (!m) return; // 불러오는 중
       if (!home) home = { hash: location.hash, at: Date.now(), done: false, bar: null };
       if (home.done) return;
-      if (location.hash !== home.hash) {
+      if (location.hash !== home.hash && !background()) {
         if (Date.now() - home.at < 1500) home.hash = location.hash; // 첫 화면으로 옮겨 가는 중
         else { home.done = true; disarm(); stop(); home.bar?.remove(); return; }
       }
@@ -815,7 +817,7 @@
         if (on() && audio?.paused) play(true); // 소리를 키면서 아직 안 나면 시작
         paint();
       });
-      const b = h("div", { class: "prayer-bar" + (inline ? " prayer-bar--inline" : ""), role: "group", "aria-label": "첫 화면 기도 소리" }, [
+      const b = h("div", { class: "prayer-bar" + (inline ? " prayer-bar--inline" : ""), role: "group", "aria-label": "기도 소리" }, [
         toggle,
         h("span", { class: "prayer-bar__slider" }, [h("span", { class: "prayer-bar__lo", "aria-hidden": "true", text: "🔈" }), range, h("span", { class: "prayer-bar__pct" })]),
         h("p", { class: "prayer-bar__hint", text: "화면을 한 번 누르면 기도 소리가 나와요" })
@@ -3378,9 +3380,9 @@
       const users = r.users;
       for (const id of [...picked]) if (!users.some((u) => u.id === id)) picked.delete(id);
       const body = h("div", { class: "stack" });
-      const counts = { all: users.length, none: users.filter((u) => !u.unitId && u.role !== "volunteer").length, admin: users.filter((u) => u.role === "admin").length, volunteer: users.filter((u) => u.role === "volunteer").length };
+      const counts = { all: users.length, staff: users.filter((u) => u.role !== "volunteer").length, none: users.filter((u) => !u.unitId && u.role !== "volunteer").length, admin: users.filter((u) => u.role === "admin").length, volunteer: users.filter((u) => u.role === "volunteer").length };
       const filterUnits = memberFilter.unit && unitOf(memberFilter.unit) ? unitSubtree(memberFilter.unit) : null;
-      const shown = users.filter((u) => (memberFilter.kind === "all" || (memberFilter.kind === "none" ? !u.unitId && u.role !== "volunteer" : u.role === memberFilter.kind)) && (!filterUnits || filterUnits.has(u.unitId)));
+      const shown = users.filter((u) => (memberFilter.kind === "all" || (memberFilter.kind === "staff" ? u.role !== "volunteer" : memberFilter.kind === "none" ? !u.unitId && u.role !== "volunteer" : u.role === memberFilter.kind)) && (!filterUnits || filterUnits.has(u.unitId)));
 
       const notice = store.get("ps.unitNotice", "") === "1" ? null : h("div", { class: "infobar", role: "status" }, [
         h("strong", { text: "'직책' 칸이 '소속'으로 바뀌었어요." }),
@@ -3388,7 +3390,7 @@
         h("a", { href: "#/org", text: "조직도 열기 →" }),
         h("button", { class: "icon-btn icon-btn--xs", type: "button", "aria-label": "안내 닫기", html: ICON.close, onclick: () => { store.set("ps.unitNotice", "1"); load(); } })
       ]);
-      const seg = h("div", { class: "seg seg--sm" }, [["all", "전체"], ["none", "소속 미지정"], ["admin", "관리자"], ["volunteer", "봉사자"]].map(([k, label]) => h("button", {
+      const seg = h("div", { class: "seg seg--sm" }, [["all", "전체"], ["staff", "직원"], ["none", "소속 미지정"], ["admin", "관리자"], ["volunteer", "봉사자"]].map(([k, label]) => h("button", {
         type: "button", "aria-selected": String(memberFilter.kind === k), class: k === "none" && counts.none ? "seg__warn" : null,
         onclick: () => { memberFilter.kind = k; load(); }
       }, `${label} ${counts[k]}`)));
