@@ -689,9 +689,9 @@
     return r.task;
   }
 
-  /* ---------- 홈 화면 기도 소리: 기본은 켜짐, 홈 맨 위 막대에서 켜기/끄기·소리 크기 (이 기기에 기억) ---------- */
-  // 로그인한 뒤(앱 자동 로그인 포함) 처음 보이는 홈 화면에서만. 로그인 화면은 조용함. 다른 메뉴로 가면 멈추고 그 뒤로는 다시 안 나옴
-  // 묵주만들기(봉사자) 주소·봉사자 계정은 배경음: 다른 메뉴로 가도 멈추지 않고, 막대는 화면마다 맨 위에 그대로 (로그아웃하면 멈춤)
+  /* ---------- 봉사자 기도 소리: 기본은 켜짐, 화면 맨 위 막대에서 켜기/끄기·소리 크기 (이 기기에 기억) ---------- */
+  // 묵주만들기(봉사자) 주소·봉사자 계정만. 로그인한 뒤(앱 자동 로그인 포함) 배경음으로 깔리고, 다른 메뉴로 가도 이어짐. 막대는 화면마다 맨 위
+  // 로그인 화면은 조용하고, 로그아웃하면 멈춤. 직원(직원 주소·직원 계정)은 기도 소리 없음
   // 로그인 버튼을 누를 때 소리를 미리 깨워 둠(prime) → 홈에 들어가자마자 나옴
   // 휴대폰·대부분 브라우저는 들어오자마자 소리를 내는 것을 막음 → 막히면 화면을 처음 누를 때(손을 뗄 때) 시작
   // 아이폰은 웹에서 audio.volume 을 바꿀 수 없음 → 그때만 Web Audio 의 소리 크기(gain)로 조절
@@ -700,12 +700,10 @@
     const on = () => store.get("ps.prayer", "on") !== "off";
     const vol = () => { const v = Number(store.get("ps.prayerVol", "80")); return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 80; };
     const onAuth = () => !!app.querySelector(".auth");
-    // 로그인 뒤 처음 보이는 화면(홈): 그 주소에 있는 동안만. 처음 1.5초 안의 주소 바뀜(#/today 등으로 옮겨 가기)은 같은 홈으로 봄
-    let home = null; // { hash, at, done, bar }
+    let home = null; // { bar } 로그인해 있는 동안
     const mainEl = () => document.getElementById("main");
-    const background = () => SITE.site === "vol" || (SITE.site !== "staff" && state.user?.role === "volunteer");
-    const onHome = () => !!(home && !home.done && !onAuth() && mainEl() && (background() || location.hash === home.hash));
-    const active = () => onHome();
+    const forVolunteer = () => SITE.site === "vol" || (SITE.site !== "staff" && state.user?.role === "volunteer");
+    const active = () => !!(home && !onAuth() && mainEl() && forVolunteer());
     let primed = false;
     const volumeFixed = (() => { try { const t = new Audio(); t.volume = 0.5; return t.volume !== 0.5; } catch { return true; } })();
     const bars = new Set();
@@ -773,7 +771,7 @@
     }
     // 로그인 버튼을 누른 순간(손길 안)에 소리를 잠깐 소리 없이 틀었다 멈춰, 홈에서 바로 나오게 함 (아이폰 포함)
     function prime() {
-      if (!on()) return;
+      if (!on() || SITE.site === "staff") return;
       try {
         iosGain();
         const a = el();
@@ -782,19 +780,15 @@
       } catch { /* 소리 준비 실패는 무시 */ }
     }
     function stop() { if (audio && !audio.paused) audio.pause(); paint(); }
-    // 화면이 바뀔 때마다: 로그인 화면이면 그대로, 홈이면 막대를 맨 위에 두고, 홈을 떠나면 멈춤 (불러오는 중 화면은 건너뜀)
+    // 화면이 바뀔 때마다: 로그인 화면·직원이면 멈추고 막대를 치움, 봉사자면 막대를 맨 위에 둠 (불러오는 중 화면은 건너뜀)
     let queued = false;
     function check() {
       queued = false;
       if (onAuth()) { if (home) { disarm(); stop(); } home = null; return; }
       const m = mainEl();
       if (!m) return; // 불러오는 중
-      if (!home) home = { hash: location.hash, at: Date.now(), done: false, bar: null };
-      if (home.done) return;
-      if (location.hash !== home.hash && !background()) {
-        if (Date.now() - home.at < 1500) home.hash = location.hash; // 첫 화면으로 옮겨 가는 중
-        else { home.done = true; disarm(); stop(); home.bar?.remove(); return; }
-      }
+      if (!forVolunteer()) { if (home) { disarm(); stop(); home.bar?.remove(); } home = null; return; }
+      if (!home) home = { bar: null };
       if (!home.bar) { home.bar = bar(true); }
       if (m.firstChild !== home.bar) m.prepend(home.bar);
     }
@@ -897,7 +891,7 @@
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       if (!login.value.trim() || !pw.value) return showError(err, "아이디와 비밀번호를 적어 주세요.");
-      prayer.prime(); // 홈 기도 소리 미리 깨우기 (누른 순간이어야 휴대폰이 허락함)
+      prayer.prime(); // 봉사자 기도 소리 미리 깨우기 (누른 순간이어야 휴대폰이 허락함)
       busy(submit, async () => {
         try {
           const r = await api("/login", { method: "POST", body: { login: login.value, password: pw.value, as: mode, remember: auto.checked } });
