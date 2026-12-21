@@ -170,7 +170,8 @@
       h("div", { class: "vs-top__me" }, [
         h("span", { class: "vs-top__name", text: `${C.user.name}님` + (C.admin ? " · 관리자" : "") }),
         C.staffLink ? h("a", { class: "btn btn--ghost btn--sm", href: "#/today", text: "직원 화면" }) : null,
-        btn("로그아웃", () => C.logout())
+        btn("로그아웃", () => C.logout()),
+        btn("탈퇴", () => C.withdraw(), "btn--ghost btn--sm vs-top__withdraw")
       ])
     ]);
     // 제목 옆: 지금 파트 (부서·팀 권한이 둘 다 있는 계정만 눌러서 부서 봉사자 화면으로)

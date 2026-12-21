@@ -492,6 +492,7 @@ li:hover > .row-del, li:focus-within > .row-del { opacity: 1; }
 .pop__item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; background: none; border-radius: 8px; text-align: left; font-size: 13.5px; }
 .pop__item:hover, .pop__item:focus-visible { background: var(--surface-2); }
 .pop__item--new { color: var(--primary); font-weight: 600; }
+.pop__item--danger { color: var(--danger); }
 .pop__check { width: 16px; display: inline-flex; color: var(--primary); flex: none; }
 .pop__check svg { width: 16px; height: 16px; }
 .pop__name { display: flex; flex-direction: column; line-height: 1.25; }

@@ -4402,7 +4402,7 @@ async function api(req, res, path) {
   res.onChanged = changeLog.watch(path, method, user); // 성공하면 변경 내역에 남김 (아래 서버 입구)
   // 봉사자 사이트 개편: 새 화면 API. 팀 봉사자 전용 — 새 화면을 켜 두면(기본) 팀 봉사자(지금 쓰는 쪽이 팀)는 아래 예전 API 를 못 씀 (보기만 · 연락처가 나가지 않게). 부서 봉사자는 예전 화면·API 그대로
   if (path.startsWith("/api/vs/")) return vsite.route(req, res, user, path, method, url);
-  if (user.volunteer && user.vol_kind === "team" && vsite.siteOn() && !((path === "/api/me" && method === "GET") || (["/api/logout", "/api/password", "/api/vol-mode"].includes(path) && method === "POST") || path.startsWith("/api/push/"))) {
+  if (user.volunteer && user.vol_kind === "team" && vsite.siteOn() && !((path === "/api/me" && method === "GET") || (["/api/logout", "/api/password", "/api/vol-mode", "/api/withdraw"].includes(path) && method === "POST") || path.startsWith("/api/push/"))) {
     return send(res, 403, { error: "새 봉사자 화면에서 볼 수 있어요. 새로고침해 주세요." });
   }
   if (path === "/api/changes" || path.startsWith("/api/changes/")) return changesRoute(req, res, user, path, method, url);
@@ -4479,7 +4479,7 @@ async function api(req, res, path) {
       return send(res, 200, { notice: { id: n.id, title: n.title, body: n.body, pinned: !!n.pinned, createdAt: n.created_at }, unreadNotices: unreadOf(user) });
     }
     if ((path === "/api/board" || path.startsWith("/api/board/") || path.startsWith("/api/board-comments/")) && await boardRoute(req, res, user, path, method)) return;
-    if (!((path === "/api/logout" || path === "/api/password") && method === "POST")) return send(res, 403, { error: "봉사자 계정으로는 볼 수 없어요." });
+    if (!((path === "/api/logout" || path === "/api/password" || path === "/api/withdraw") && method === "POST")) return send(res, 403, { error: "봉사자 계정으로는 볼 수 없어요." });
   }
   const isAdmin = user.role === "admin";
   // 팀 봉사자 화면 API: 관리자도 씀 (연락처·이슈 처리·자료실)
@@ -4515,6 +4515,20 @@ async function api(req, res, path) {
   }
 
   // 비밀번호 변경 (본인)
+  // 본인 탈퇴: 비밀번호를 한 번 더 확인하고 내 계정을 지움 (관리자에게 알림은 보내지 않음). 쓴 기록은 남고 작성자·담당자만 비워짐. 마지막 관리자는 못 함
+  if (path === "/api/withdraw" && method === "POST") {
+    const { password } = await readJson(req);
+    const key = "pw:" + user.id;
+    if (tooMany(key)) return send(res, 429, { error: "시도가 너무 많아요. 10분 뒤에 다시 시도해 주세요." });
+    if (typeof password !== "string" || !verifyPassword(password.trim(), user.pw_hash)) {
+      recordFail(key);
+      return send(res, 400, { error: "비밀번호가 맞지 않아요.", field: "password" });
+    }
+    if (user.role === "admin" && q.adminCount.get().n <= 1) return send(res, 400, { error: "마지막 관리자는 탈퇴할 수 없어요. 다른 관리자를 먼저 정해 주세요." });
+    q.delUser.run(user.id);
+    console.log(`[withdraw] ${logLogin(user)} 본인 탈퇴`);
+    return send(res, 200, { ok: true });
+  }
   if (path === "/api/password" && method === "POST") {
     const { current, next } = await readJson(req);
     const key = "pw:" + user.id;
@@ -5494,6 +5508,16 @@ async function api(req, res, path) {
     }
 
     // 여러 명 한 번에 소속 바꾸기
+    // 여러 계정 한 번에 지우기 (내 계정은 빼고, 관리자가 한 명은 남아야 함). 알림은 보내지 않음
+    if (path === "/api/admin/users/delete" && method === "POST") {
+      const b = await readJson(req);
+      const targets = [...new Set((Array.isArray(b.userIds) ? b.userIds : []).filter((x) => Number.isInteger(x) && x > 0))].slice(0, 1000).filter((id) => id !== user.id).map((id) => q.userById.get(id)).filter(Boolean);
+      const admins = targets.filter((t) => t.role === "admin").length;
+      if (admins && q.adminCount.get().n - admins < 1) throw bad("관리자가 한 명은 있어야 해요.");
+      inTx(() => { for (const t of targets) q.delUser.run(t.id); }); // 쓴 일정·할 일·메모는 남고 작성자·담당자만 비워짐
+      console.log(`[admin] ${user.login} → 계정 ${targets.length}개 한꺼번에 삭제`);
+      return send(res, 200, { deleted: targets.length, team: teamOut() });
+    }
     if (path === "/api/admin/users/unit" && method === "POST") {
       const b = await readJson(req);
       const unit = unitIdOrNull(b.unitId);

@@ -177,6 +177,7 @@
 
   async function api(path, opts) {
     const o = opts || {};
+    const sentToken = state.token;
     const res = await fetch(API + path, {
       method: o.method || "GET",
       headers: Object.assign({ "Content-Type": "application/json" }, state.token ? { Authorization: "Bearer " + state.token } : {}),
@@ -184,7 +185,7 @@
     }).catch(() => null);
     if (!res) throw Object.assign(new Error("인터넷 연결을 확인해 주세요."), { status: 0 });
     if (res.status === 401 && path !== "/login" && path !== "/password") {
-      logout(true);
+      if (sentToken && sentToken === state.token) logout(true); // 이미 로그아웃했거나 다시 로그인한 뒤 늦게 온 401 은 화면을 다시 덮지 않음
       throw Object.assign(new Error("다시 로그인해 주세요."), { status: 401 });
     }
     const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
@@ -975,7 +976,36 @@
     app.replaceChildren(authShell(card));
   }
 
+  // 본인 탈퇴: 비밀번호를 한 번 더 적고 내 계정을 지움 (관리자에게 알림은 가지 않음). 지운 뒤 로그인 화면으로
+  function withdrawDialog() {
+    const err = errorLine();
+    const pw = h("input", { type: "password", autocomplete: "current-password" });
+    const ok = h("button", { class: "btn btn--danger", type: "submit", text: "탈퇴하기" });
+    const form = h("form", { class: "stack", novalidate: true }, [
+      h("p", { class: "muted", text: `${state.user.name}님(${state.user.login}) 계정을 지워요. 지우면 되돌릴 수 없고, 다시 쓰려면 관리자에게 새 계정을 받아야 해요. 적어 둔 기록은 남고 이름만 비워져요.` }),
+      field("비밀번호 확인", pw), err,
+      h("div", { class: "actions" }, [h("button", { class: "btn btn--ghost", type: "button", text: "취소", "data-close": true }), ok])
+    ]);
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!pw.value) return showError(err, "비밀번호를 적어 주세요.");
+      busy(ok, async () => {
+        // 지운 뒤 다른 요청이 먼저 401 로 로그아웃시켜도 '로그인 시간이 지났어요' 대신 이 안내가 나오게
+        leaveNote = "계정을 지웠어요. 그동안 고마웠어요.";
+        try {
+          await api("/withdraw", { method: "POST", body: { password: pw.value } });
+          store.remove("ps.savedId");
+          if (state.token) await logout(true, leaveNote);
+        } catch (ex) { leaveNote = null; showError(err, ex.message); pw.select(); }
+      });
+    });
+    openDialog("계정 탈퇴", form);
+    pw.focus();
+  }
+
+  let leaveNote = null; // 본인 탈퇴 뒤 로그인 화면에 띄울 안내
   async function logout(expired, note) {
+    if (leaveNote) { note = leaveNote; leaveNote = null; }
     if (!expired && state.token) { await pushOff(true).catch(() => {}); api("/logout", { method: "POST" }).catch(() => {}); }
     else if (note && state.token) api("/logout", { method: "POST" }).catch(() => {}); // 주소가 안 맞아 나갈 때도 서버 로그인 끝냄 (알림 끄기는 안 부름: 그 API 도 403)
     state.token = "";
@@ -1081,7 +1111,8 @@
     account.addEventListener("click", () => popover(account, h("div", { class: "pop__list" }, [
       h("button", { type: "button", class: "pop__item", onclick: () => { closePop(); toggleNav(false); appDialog(); } }, "휴대폰 알림 · 앱 설치"),
       h("button", { type: "button", class: "pop__item", onclick: () => { closePop(); openDialog("비밀번호 변경", passwordForm(closeDialog)); } }, "비밀번호 변경"),
-      h("button", { type: "button", class: "pop__item", onclick: () => { closePop(); logout(); } }, "로그아웃")
+      h("button", { type: "button", class: "pop__item", onclick: () => { closePop(); logout(); } }, "로그아웃"),
+      h("button", { type: "button", class: "pop__item pop__item--danger", onclick: () => { closePop(); withdrawDialog(); } }, "계정 탈퇴")
     ])));
     layout.side = h("aside", { class: "side" }, [
       h("div", { class: "side__top" }, [
@@ -3390,17 +3421,29 @@
       }, `${label} ${counts[k]}`)));
       const unitSel = h("button", { class: "select-btn select-btn--sm", type: "button" }, memberFilter.unit && unitOf(memberFilter.unit) ? unitLabel(memberFilter.unit) : h("span", { class: "muted", text: "모든 소속" }));
       unitSel.addEventListener("click", () => unitPicker(unitSel, memberFilter.unit, (id) => { memberFilter.unit = id; load(); }, { noneLabel: "모든 소속" }));
+      const pickedUsers = users.filter((u) => picked.has(u.id));
+      const pickedStaff = pickedUsers.filter((u) => u.role !== "volunteer");
+      const delTargets = pickedUsers.filter((u) => !u.me);
       const bulk = picked.size ? h("div", { class: "bulkbar" }, [
         h("strong", { text: `${picked.size}명 선택` }),
-        h("button", { class: "btn btn--admin btn--sm", type: "button", text: "소속 바꾸기", onclick: (ev) => unitPicker(ev.currentTarget, null, async (id) => {
-          const res = await act(() => api("/admin/users/unit", { method: "POST", body: { userIds: [...picked], unitId: id } }), id ? `${picked.size}명의 소속을 '${unitShort(id)}'(으)로 바꿨어요.` : `${picked.size}명의 소속을 뺐어요.`);
+        // 소속은 직원만 (봉사자는 소속이 없어서 서버가 건너뜀)
+        pickedStaff.length ? h("button", { class: "btn btn--admin btn--sm", type: "button", text: "소속 바꾸기", onclick: (ev) => unitPicker(ev.currentTarget, null, async (id) => {
+          const res = await act(() => api("/admin/users/unit", { method: "POST", body: { userIds: pickedStaff.map((u) => u.id), unitId: id } }), id ? `${pickedStaff.length}명의 소속을 '${unitShort(id)}'(으)로 바꿨어요.` : `${pickedStaff.length}명의 소속을 뺐어요.`);
           state.team = res.team; picked.clear(); drawNavAll(); load();
-        }, { noneLabel: "소속 빼기" }) }),
+        }, { noneLabel: "소속 빼기" }) }) : null,
+        // 한꺼번에 지우기 (내 계정은 빠짐, 알림은 가지 않음)
+        delTargets.length ? h("button", { class: "btn btn--danger btn--sm", type: "button", text: `${delTargets.length}명 삭제`, onclick: () => {
+          const names = delTargets.slice(0, 10).map((u) => `${u.name}(${u.login})`).join(", ") + (delTargets.length > 10 ? ` 외 ${delTargets.length - 10}명` : "");
+          confirmDialog("계정 한꺼번에 삭제", `${delTargets.length}명의 계정을 지울까요? ${names}${pickedUsers.some((u) => u.me) ? " · 내 계정은 빼고 지워요." : ""} 지우면 되돌릴 수 없어요. 올린 일정·할 일·메모·기록은 남고 작성자·담당자만 비워져요. 본인에게 알림은 가지 않아요.`, `${delTargets.length}명 삭제`, async () => {
+            const r = await api("/admin/users/delete", { method: "POST", body: { userIds: delTargets.map((u) => u.id) } });
+            closeDialog(); toast(`${r.deleted}명의 계정을 지웠어요.`); state.team = r.team; picked.clear(); await reloadTeam(); drawNavAll(); load();
+          });
+        } }) : null,
         h("button", { class: "btn btn--ghost btn--sm", type: "button", text: "선택 해제", onclick: () => { picked.clear(); load(); } })
-      ]) : h("span", { class: "muted small", text: "여러 명을 골라 한 번에 소속을 바꿀 수 있어요" });
+      ]) : h("span", { class: "muted small", text: "여러 명을 골라 한 번에 소속을 바꾸거나 지울 수 있어요" });
 
-      const all = h("input", { type: "checkbox", "aria-label": "보이는 멤버 모두 고르기", checked: shown.some((u) => u.role !== "volunteer") && shown.every((u) => u.role === "volunteer" || picked.has(u.id)) });
-      all.addEventListener("change", () => { shown.filter((u) => u.role !== "volunteer").forEach((u) => (all.checked ? picked.add(u.id) : picked.delete(u.id))); load(); });
+      const all = h("input", { type: "checkbox", "aria-label": "보이는 멤버 모두 고르기", checked: shown.length > 0 && shown.every((u) => picked.has(u.id)) });
+      all.addEventListener("change", () => { shown.forEach((u) => (all.checked ? picked.add(u.id) : picked.delete(u.id))); load(); });
       const rows = shown.map((u) => {
         const volunteer = u.role === "volunteer";
         const c = h("input", { type: "checkbox", "aria-label": `${u.name} 고르기`, checked: picked.has(u.id) });
@@ -3411,7 +3454,7 @@
           await reloadTeam(); drawNavAll(); load();
         }, { noneLabel: "소속 빼기" }));
         return h("tr", { class: picked.has(u.id) ? "is-picked" : null }, [
-          h("td", {}, volunteer ? null : c), // 봉사자는 소속이 없어서 일괄 변경에서 뺌
+          h("td", {}, c), // 봉사자도 고를 수 있음 (한꺼번에 지우기), 소속 바꾸기는 직원만
           h("td", {}, h("span", { class: "person person--stack" }, [volunteer ? h("span", { class: "avatar avatar--sm c0", title: u.name, text: u.name.replace(/\s/g, "").slice(-2) }) : avatar(u.id, "sm"), h("span", {}, [h("strong", { text: u.name }), u.me ? h("span", { class: "badge", text: "나" }) : null, u.note ? h("small", { class: "muted person__note", text: u.note }) : null])])),
           h("td", {}, volunteer ? h("span", { class: "muted", text: "-" }) : [unitBtn, (u.viewUnits || []).length ? h("small", { class: "muted member-extra", title: "관리자가 추가로 지정한 볼 수 있는 조직", text: `+ 추가로 봄: ${viewGrantsText(u.viewUnits)}` }) : null]),
           h("td", { class: "mono", text: u.login }),
@@ -5896,7 +5939,8 @@
       other ? h("button", { type: "button", class: "pop__item", onclick: () => quiet(switchVol()) }, other === "team" ? "팀 봉사자 화면으로" : "부서 봉사자 화면으로") : null,
       h("button", { type: "button", class: "pop__item", onclick: () => { closePop(); toggleNav(false); appDialog(); } }, "휴대폰 알림 · 앱 설치"),
       h("button", { type: "button", class: "pop__item", onclick: () => { closePop(); openDialog("비밀번호 변경", passwordForm(closeDialog)); } }, "비밀번호 변경"),
-      h("button", { type: "button", class: "pop__item", onclick: () => { closePop(); logout(); } }, "로그아웃")
+      h("button", { type: "button", class: "pop__item", onclick: () => { closePop(); logout(); } }, "로그아웃"),
+      h("button", { type: "button", class: "pop__item pop__item--danger", onclick: () => { closePop(); withdrawDialog(); } }, "계정 탈퇴")
     ])));
     const brand = () => h("a", { class: "brand", href: team ? "#/thome" : "#/vhome", title: TITLE }, [h("img", { src: "favicon.svg", alt: "" }), h("span", { class: "side__text", text: TITLE })]);
     app.replaceChildren(h("div", { class: "shell shell--vol" }, [
@@ -10135,7 +10179,7 @@
       volunteerTheme(true, true); closeDialog(); closePop(); layout.main = null; // 새 화면 = 팀 봉사자 파트: 초록 테마
       // 부서·팀 권한이 둘 다 있는 계정: 새 화면에서 부서 화면으로 바꾸기
       const toDept = state.user.role === "volunteer" && (state.user.volKinds || []).includes("dept") ? async () => { const r = await api("/vol-mode", { method: "POST", body: { mode: "dept" } }); state.user = r.user; state.volMenu = null; location.hash = "#/vhome"; render(); } : null;
-      return window.VSite.render({ h, api, toast, openDialog, closeDialog, confirmDialog, logout, toDept, user: state.user, decodeImage, shrinkImage, blobToBase64, authPhotoSrc, monPicker, staffLink: state.user.role !== "volunteer", title: TITLE });
+      return window.VSite.render({ h, api, toast, openDialog, closeDialog, confirmDialog, logout, withdraw: withdrawDialog, toDept, user: state.user, decodeImage, shrinkImage, blobToBase64, authPhotoSrc, monPicker, staffLink: state.user.role !== "volunteer", title: TITLE });
     }
     if (state.user.role === "volunteer" || state.volPreview) { closeDialog(); closePop(); return renderVolunteer(); }
     if (state.opsPerms === undefined) { state.opsPerms = null; quiet(loadOpsPerms()); } // 직원 메뉴 '수도회·물류' 를 보일지
