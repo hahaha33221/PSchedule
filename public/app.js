@@ -3572,7 +3572,7 @@
             h("button", { class: "link-btn", type: "button", text: "수정", onclick: () => editMember(u) }),
             h("button", { class: "link-btn", type: "button", text: "비밀번호 재발급", onclick: () => confirmDialog("임시 비밀번호 발급", `${u.name}님(${u.login})의 비밀번호를 새 임시 비밀번호로 바꿀까요? 지금 로그인된 기기는 로그아웃돼요.`, "발급", async () => {
               const p = await api(`/admin/users/${u.id}/reset-password`, { method: "POST" });
-              showIssued("임시 비밀번호", p);
+              showIssued("임시 비밀번호", p, u.role === "volunteer");
             }) }),
             u.me ? null : h("button", { class: "link-btn link-btn--danger", type: "button", text: "삭제", onclick: () => confirmDialog("멤버 삭제", `${u.name}님(${u.login}) 계정을 지울까요? 올린 일정·할 일·메모는 남고 작성자·담당자만 비워져요.`, "삭제", async () => {
               await api(`/admin/users/${u.id}`, { method: "DELETE" });
@@ -3602,11 +3602,13 @@
     state.user = me.user; state.team = me.team; state.units = me.units || []; state.tags = me.tags; state.categories = me.categories || []; state.calendars = me.calendars || []; state.rooms = me.rooms || []; state.roomSkip = me.roomSkip || []; state.roomInfo = me.roomInfo || [];
   }
 
-  function showIssued(title, p) {
+  // 봉사자에게 보낼 문구에는 봉사자 사이트 이름·주소만 (직원 주소에서 발급해도 직원 주소가 나가지 않게)
+  function showIssued(title, p, volunteer) {
+    const site = volunteer ? { name: "2027 WYD 묵주만들기 봉사자", url: ISSUE_SITE } : { name: TITLE, url: location.origin };
     const line = `아이디 ${p.login} / 비밀번호 ${p.password}`;
     const copy = h("button", { class: "btn btn--primary", type: "button", text: "복사" });
     copy.addEventListener("click", () => {
-      const msg = `[${TITLE}] ${p.name}님 계정\n${line}\n처음 로그인하면 비밀번호를 바꿔 주세요.\n${location.origin}`;
+      const msg = `[${site.name}] ${p.name}님 계정\n${line}\n처음 로그인하면 비밀번호를 바꿔 주세요.\n${site.url}`;
       navigator.clipboard.writeText(msg).then(() => toast("복사했어요."), () => toast("복사하지 못했어요. 직접 적어 주세요."));
     });
     openDialog(title, h("div", { class: "stack" }, [
@@ -3648,7 +3650,7 @@
         try {
           const p = await api("/admin/users", { method: "POST", body: { name: name.value, unitId, login: login.value, role: role.value, ...(role.value === "volunteer" ? { volKinds: vk.kinds(), volLeader: vk.leader() } : {}) } });
           await reloadTeam();
-          showIssued("계정을 만들었어요", p);
+          showIssued("계정을 만들었어요", p, role.value === "volunteer");
         } catch (ex) { showError(err, ex.message); (ex.field === "login" ? login : name).focus(); }
       });
     });
