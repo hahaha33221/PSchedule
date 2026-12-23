@@ -7,7 +7,7 @@ const list = (v, def) => String(v ?? def).split(",").map((x) => x.trim().toLower
 
 export function siteConfig(env = process.env) {
   const staff = list(env.STAFF_HOSTS, "wyd-rosary-staff.vercel.app"), vol = list(env.VOL_HOSTS, "pschedule.vercel.app");
-  return { staff, vol, staffUrl: staff[0] ? `https://${staff[0]}` : "", volUrl: vol[0] ? `https://${vol[0]}` : "" };
+  return { staff, vol };
 }
 
 // 요청 머리글 → 'staff' | 'vol' | '' (제한 없음)
@@ -23,11 +23,10 @@ export function siteOf(headers, cfg) {
   return "";
 }
 
-// 이 주소에서 이 계정을 쓸 수 있는지. 안 되면 { code: 'wrong_site', error, url, need } (need = 맞는 사이트)
-export function siteBlock(site, user, cfg) {
+// 이 주소에서 이 계정을 쓸 수 있는지. 안 되면 { code: 'wrong_site', error }
+// 다른 쪽 주소나 '직원용·봉사자용 주소가 따로 있다'는 말은 넣지 않음 (2026-12-22: 서로의 주소를 보이지 않게)
+export function siteBlock(site, user) {
   if (!site || !user) return null;
-  const staffAcct = !user.volunteer;
-  if (site === "vol" && staffAcct) return { code: "wrong_site", need: "staff", url: cfg.staffUrl, error: `직원 계정은 직원용 주소(${cfg.staffUrl})에서 로그인해 주세요.` };
-  if (site === "staff" && !staffAcct) return { code: "wrong_site", need: "vol", url: cfg.volUrl, error: `봉사자 계정은 봉사자용 주소(${cfg.volUrl})에서 로그인해 주세요.` };
-  return null;
+  if ((site === "vol") === !!user.volunteer) return null;
+  return { code: "wrong_site", error: "이 주소에서는 쓸 수 없는 계정이에요. 관리자에게 문의해 주세요." };
 }
