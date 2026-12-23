@@ -2333,6 +2333,119 @@
     task: { label: "할 일" },
     memo: { label: "메모" }
   };
+  // 공휴일 (주말과 겹치는 날은 빼도 됨, 대체공휴일·선거일 포함). 임시공휴일이 생기거나 해가 바뀌면 여기에 추가. 일정공유 PDF 의 '다음 영업일'에 씀
+  const HOLIDAYS = {
+    2026: "12-25",
+    2027: "01-01 02-08 02-09 03-01 05-03 05-05 05-13 07-19 08-16 09-14 09-15 09-16 10-04 10-11 12-27",
+    2028: "01-26 01-27 01-28 03-01 04-12 05-01 05-02 05-05 06-06 07-17 08-15 10-02 10-03 10-04 10-05 10-09 12-25"
+  };
+  const isOffDay = (s) => [0, 6].includes(parseYmd(s).getDay()) || (HOLIDAYS[s.slice(0, 4)] || "").split(" ").includes(s.slice(5));
+  const nextWorkday = (s) => { do s = shiftYmd(s, 1); while (isOffDay(s)); return s; };
+
+  // 일정공유 PDF: '이름으로 모아 보기'의 일정(회의·구글 일정 포함)을 두 날짜로. 할 일·메모와 원본이 지워진 일정은 빼고, 부재는 사유 없이 이름만
+  const shareRows = (results) => {
+    const seen = new Set();
+    return results.filter((x) => x.type !== "task" && x.type !== "memo" && !x.sourceGone).map((x) => {
+      const multi = x.endDate && x.endDate !== x.date;
+      const time = x.time ? (x.endTime ? `${x.time}~${x.endTime}` : x.time) : "";
+      const place = String(x.location || "").replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim(); // 화상 회의 링크는 빼기
+      return { at: multi ? "" : x.time || "", when: multi ? `${shortDate(x.date)}~${shortDate(x.endDate)}` : time || "종일", title: x.absence ? (x.who ? `${x.who} 부재` : `[부재] ${x.title}`) : x.title, place };
+    }).filter((x) => { const k = `${x.when}|${x.title.replace(/\s+/g, "")}`; return seen.has(k) ? false : seen.add(k); }) // 여러 캘린더에 같은 일정이 있으면 한 번만
+      .sort((a, b) => a.at.localeCompare(b.at));
+  };
+  // days: [{ date, groups: [{ keyword, rows }] }] → A4 세로 PDF
+  async function sharePdf(days) {
+    if (document.fonts?.ready) await document.fonts.ready;
+    const W = 595, H = 842, SCALE = 2.4, M = 40, END = H - 44, X_TITLE = M + 92, X_PLACE = 420, SIZE = 10, LINE = 14;
+    const FONT = '"Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+    const pages = [];
+    let g, y;
+    const newPage = () => {
+      const c = document.createElement("canvas");
+      c.width = Math.round(W * SCALE); c.height = Math.round(H * SCALE);
+      g = c.getContext("2d");
+      g.scale(SCALE, SCALE);
+      g.fillStyle = "#fff"; g.fillRect(0, 0, W, H);
+      g.textBaseline = "middle";
+      pages.push(c);
+      y = M;
+    };
+    const text = (s, x, ty, size, weight, color, align) => { g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = color; g.textAlign = align || "left"; g.fillText(s, x, ty); };
+    // 긴 제목도 자르지 않고 줄을 바꿈 (띄어쓰기에서, 한 낱말이 너무 길면 글자에서)
+    const wrap = (s, maxW, weight) => {
+      g.font = `${weight} ${SIZE}px ${FONT}`;
+      const lines = [];
+      let cur = "";
+      for (const word of String(s).split(/\s+/)) {
+        let next = cur ? `${cur} ${word}` : word;
+        if (cur && g.measureText(next).width > maxW) { lines.push(cur); next = word; }
+        while (g.measureText(next).width > maxW && next.length > 1) { let n = next.length - 1; while (n > 1 && g.measureText(next.slice(0, n)).width > maxW) n--; lines.push(next.slice(0, n)); next = next.slice(n); }
+        cur = next;
+      }
+      if (cur) lines.push(cur);
+      return lines;
+    };
+    const dayHead = (d, more) => { g.fillStyle = "#14213d"; g.fillRect(M, y, W - 2 * M, 24); text(dateLabel(d, { year: true }) + (more ? " (이어서)" : ""), M + 10, y + 12.5, 12, 700, "#fff"); y += 34; };
+    const groupHead = (k, n, more) => { text(k, M, y + 7, 11.5, 700, "#14213d"); const w = g.measureText(k).width; text(more ? "이어서" : `${n}건`, M + w + 6, y + 7.5, 9, 400, "#6b7285"); y += 18; g.fillStyle = "#c9cfdd"; g.fillRect(M, y, W - 2 * M, 0.8); y += 4; };
+    newPage();
+    text("일정공유", M, y + 12, 24, 800, "#14213d");
+    const now = new Date();
+    text(`${ymd(now).replaceAll("-", ".")} ${pad(now.getHours())}:${pad(now.getMinutes())} 기준`, W - M, y + 16, 9, 400, "#6b7285", "right");
+    y += 42;
+    days.forEach((d, di) => {
+      if (di) y += 12;
+      if (y + 100 > END) newPage();
+      dayHead(d.date);
+      for (const grp of d.groups) {
+        if (y + 44 > END) { newPage(); dayHead(d.date, true); }
+        groupHead(grp.keyword, grp.rows.length);
+        if (!grp.rows.length) { text("일정이 없어요.", M, y + 8, SIZE, 400, "#8a90a2"); y += 20; }
+        for (const r of grp.rows) {
+          const title = wrap(r.title, (r.place ? X_PLACE - 10 : W - M) - X_TITLE, 600), place = r.place ? wrap(r.place, W - M - X_PLACE, 400) : [];
+          const rowH = Math.max(title.length, place.length) * LINE + 6;
+          if (y + rowH > END) { newPage(); dayHead(d.date, true); groupHead(grp.keyword, 0, true); }
+          text(r.when, M, y + 10, SIZE, 400, "#3a4157");
+          title.forEach((s, i) => text(s, X_TITLE, y + 10 + i * LINE, SIZE, 600, "#171a23"));
+          place.forEach((s, i) => text(s, X_PLACE, y + 10 + i * LINE, SIZE, 400, "#4a5061"));
+          y += rowH;
+          g.fillStyle = "#eceff5"; g.fillRect(M, y - 0.5, W - 2 * M, 0.5);
+        }
+        y += 12;
+      }
+    });
+    pages.forEach((c, i) => { g = c.getContext("2d"); text(`${i + 1} / ${pages.length}`, W / 2, H - 24, 9, 400, "#8a90a2", "center"); });
+    return jpegPagesToPdf(pages, W, H);
+  }
+  function shareDialog(day, words) {
+    const err = errorLine();
+    const d1 = h("input", { type: "date", required: true, value: day }), d2 = h("input", { type: "date", required: true, value: nextWorkday(day) });
+    d1.addEventListener("change", () => { if (d1.value) d2.value = nextWorkday(d1.value); });
+    const picks = words.map((k) => h("input", { type: "checkbox", checked: true, value: k }));
+    const ok = h("button", { class: "btn btn--primary", type: "submit", text: "PDF 받기" });
+    const form = h("form", { class: "stack", novalidate: true }, [
+      h("div", { class: "row2" }, [field("첫째 날", d1), field("다음 영업일", d2, "주말·공휴일은 건너뛰어요. 직접 바꿀 수도 있어요")]),
+      h("div", { class: "field" }, [h("span", { class: "field__label", text: "넣을 이름" }), ...picks.map((c) => h("label", { class: "check" }, [c, c.value]))]),
+      h("p", { class: "muted small", text: "일정·회의·구글 일정만 들어가요. 할 일과 메모는 빠지고, 부재는 사유 없이 이름만 나와요." }),
+      err,
+      h("div", { class: "actions" }, [h("button", { class: "btn btn--ghost", type: "button", text: "취소", "data-close": true }), ok])
+    ]);
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const names = picks.filter((c) => c.checked).map((c) => c.value), dates = [...new Set([d1.value, d2.value])].filter(Boolean).sort();
+      if (!d1.value || !d2.value) return showError(err, "날짜를 골라 주세요.");
+      if (!names.length) return showError(err, "이름을 하나 이상 골라 주세요.");
+      busy(ok, async () => {
+        try {
+          const got = await Promise.all(dates.map((d) => api(`/today-search?date=${d}`)));
+          const blob = await sharePdf(got.map((r, i) => ({ date: dates[i], groups: r.groups.filter((x) => names.includes(x.keyword)).map((x) => ({ keyword: x.keyword, rows: shareRows(x.results) })) })));
+          saveBlob(blob, `일정공유_${dates.map((d) => d.replaceAll("-", "")).join("_")}.pdf`);
+          closeDialog(); toast("일정공유 PDF를 만들었어요.");
+        } catch (ex) { if (ex.status !== 401) showError(err, `PDF를 만들지 못했어요: ${ex.message}`); }
+      });
+    });
+    openDialog("일정공유 PDF", form);
+  }
+
   async function pageToday(day) {
     if (!day) day = today();
     document.title = `${relDay(day) === "오늘" ? "오늘" : dateLabel(day)} · ${TITLE}`;
@@ -2451,6 +2564,7 @@
         h("div", { class: "card__head" }, [
           toggle,
           open ? dayNav : null,
+          open ? h("button", { class: "btn btn--ghost btn--sm", type: "button", title: "보고 있는 날과 다음 영업일의 일정을 PDF 로 받기", text: "일정공유 PDF", onclick: () => shareDialog(findDay, r.groups.map((g) => g.keyword)) }) : null,
           open && !hasMe ? h("button", { class: "btn btn--primary btn--sm", type: "button", onclick: () => save([...r.mine, me]) }, [icon("search"), `내 이름(${me})으로 찾기`]) : null
         ]),
         open ? h("div", { class: "today-find__chips" }, [...r.common.map((k) => chip(k, false)), ...r.mine.map((k) => chip(k, true)), add]) : null,

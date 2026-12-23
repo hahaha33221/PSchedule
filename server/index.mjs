@@ -1126,9 +1126,11 @@ function snippet(text, re) {
   return { text: pre + t.slice(from, to) + (to < t.length ? "…" : ""), hl: [pre.length + m.index - from, pre.length + m.index - from + m[0].length] };
 }
 // '오늘' 화면에 모든 직원이 함께 보는 검색어
-const TODAY_COMMON_KEYWORDS = ["이재호", "운영총괄부", "권구택"];
+// 띄어쓰기·대소문자는 무시하고 찾으므로 '운영 지원 TF', '운영지원 TF', '운영지원TF' 는 모두 한 묶음
+const TODAY_COMMON_KEYWORDS = ["이재호", "운영지원TF", "권구택"];
+const isCommonKeyword = (k) => TODAY_COMMON_KEYWORDS.some((c) => squash(c) === squash(k));
 const todayListOf = (userId, col) => { try { const v = JSON.parse(db.prepare(`SELECT ${col} FROM users WHERE id = ?`).get(userId)?.[col] || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
-const todayKeywordsOf = (userId) => todayListOf(userId, "today_keywords");
+const todayKeywordsOf = (userId) => todayListOf(userId, "today_keywords").filter((k) => !isCommonKeyword(k)); // 공통 검색어와 같은 말은 한 번만
 const todayExcludesOf = (userId) => todayListOf(userId, "today_excludes");
 const absenceMark = (title) => { const p = parseAbsence(title); return { absence: true, ...(p ? { who: p.name, why: p.kind } : {}) }; };
 const absenceCalendars = () => new Set(q.calendars.all().filter(isAbsence).map((c) => c.id));
@@ -1178,7 +1180,7 @@ function runSearch(q, kind, v, day, away) {
         ["분류", cats.get(e.category_id)], ...(att.get(e.id) || []).map((x) => ["참석자", x.name]), ...(guests.get(e.id) || []).map((x) => ["외부 참석자", x])];
       const off = e.src_calendar_id && away?.has(e.src_calendar_id);
       const h = hit(off ? [["제목", e.title]] : fields);
-      if (h) out.push({ type: e.kind, id: e.id, title: e.title, date: e.start_date, endDate: e.end_date, time: e.start_time, endTime: e.end_time, sourceName: sourceName(e), ...(sourceGone(e) ? { sourceGone: true } : {}),
+      if (h) out.push({ type: e.kind, id: e.id, title: e.title, date: e.start_date, endDate: e.end_date, time: e.start_time, endTime: e.end_time, sourceName: sourceName(e), ...(sourceGone(e) ? { sourceGone: true } : {}), ...(day && !off && e.location ? { location: e.location } : {}),
         categoryId: e.category_id, unitId: e.unit_id, createdBy: e.created_by, attendeeIds: (att.get(e.id) || []).map((x) => x.user_id), ...(ed?.event(e.id) ? { edited: ed.event(e.id) } : ed?.source(e) ? { sourceEdited: ed.source(e) } : {}), ...(off ? absenceMark(e.title) : {}), ...h });
     }
     const imported = new Set(searchQ_vis.imported.all(v).map((k) => `${k.cal}|${k.uid_}|${k.inst}`));
@@ -1187,7 +1189,7 @@ function runSearch(q, kind, v, day, away) {
       const off = away?.has(x.calendar_id);
       const h = hit(off ? [["제목", x.title]] : [["제목", x.title], ["장소", x.location], ["설명", x.description]]);
       if (h) out.push({ type: "ext", id: x.id, title: x.title, date: x.start_date, endDate: x.end_date, time: x.start_time, endTime: x.end_time,
-        calendarId: x.calendar_id, calendarName: x.calendar_name, color: x.color, categoryId: x.category_id, ext: true, ...(ed?.external(x) ? { edited: ed.external(x) } : {}), ...(off ? absenceMark(x.title) : {}), ...h });
+        calendarId: x.calendar_id, calendarName: x.calendar_name, color: x.color, categoryId: x.category_id, ext: true, ...(day && !off && x.location ? { location: x.location } : {}), ...(ed?.external(x) ? { edited: ed.external(x) } : {}), ...(off ? absenceMark(x.title) : {}), ...h });
     }
   }
   if (kind === "all" || kind === "task") {
@@ -4958,7 +4960,7 @@ async function api(req, res, path) {
     const b = await readJson(req);
     if (b.keywords !== undefined) {
       if (!Array.isArray(b.keywords) || b.keywords.length > 10) throw bad("검색어는 10개까지 정할 수 있어요.");
-      const list = [...new Set(b.keywords.map((k) => text(k, 30, "검색어", true)))].filter((k) => !TODAY_COMMON_KEYWORDS.includes(k));
+      const list = [...new Set(b.keywords.map((k) => text(k, 30, "검색어", true)))].filter((k) => !isCommonKeyword(k));
       db.prepare("UPDATE users SET today_keywords = ? WHERE id = ?").run(JSON.stringify(list), user.id);
     }
     if (b.excludes !== undefined) {

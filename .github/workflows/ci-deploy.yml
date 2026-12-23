@@ -408,7 +408,10 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -XPOST -d '{"login":"no-such-user","password":"x"}' $B/login)" = 401
           # 오늘 이름으로 모아 보기: 공통 검색어 + 내 검색어, 그날 것만, 사람마다 따로 저장
           curl -fs -H "$H" -XPOST -d '{"kind":"meeting","title":"권구택 보고","startDate":"2030-07-01"}' $B/events >/dev/null
-          curl -fs -H "$H" "$B/today-search?date=2030-07-01" | node -e 'const d=JSON.parse(require("fs").readFileSync(0));const g=d.groups.find(x=>x.keyword==="권구택");if(d.common.join()!=="이재호,운영총괄부,권구택"||!g||!g.results.some(r=>r.title==="권구택 보고"))process.exit(1)'
+          curl -fs -H "$H" "$B/today-search?date=2030-07-01" | node -e 'const d=JSON.parse(require("fs").readFileSync(0));const g=d.groups.find(x=>x.keyword==="권구택");if(d.common.join()!=="이재호,운영지원TF,권구택"||!g||!g.results.some(r=>r.title==="권구택 보고"))process.exit(1)'
+          # 운영지원TF: 띄어쓰기가 달라도 한 묶음
+          for t in "운영 지원 TF 회의" "운영지원 TF 회의" "운영지원TF 회의"; do curl -fs -H "$H" -XPOST -d "{\"kind\":\"meeting\",\"title\":\"$t\",\"startDate\":\"2030-07-03\",\"location\":\"A602\"}" $B/events >/dev/null; done
+          curl -fs -H "$H" "$B/today-search?date=2030-07-03" | node -e 'const g=JSON.parse(require("fs").readFileSync(0)).groups.find(x=>x.keyword==="운영지원TF");if(g.results.length!==3||g.results.some(r=>r.location!=="A602"))process.exit(1)'
           curl -fs -H "$H" "$B/today-search?date=2030-07-02" | node -e 'const g=JSON.parse(require("fs").readFileSync(0)).groups.find(x=>x.keyword==="권구택");if(g.results.some(r=>r.title==="권구택 보고"))process.exit(1)'
           curl -fs -H "$H" -XPUT -d '{"keywords":["보고","이재호"]}' $B/today-keywords | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(d.mine.join()!=="보고")process.exit(1)'
           curl -fs -H "$(bearer "$A1")" "$B/today-search?date=2030-07-01" | node -e 'const d=JSON.parse(require("fs").readFileSync(0));if(d.mine.length)process.exit(1)'
