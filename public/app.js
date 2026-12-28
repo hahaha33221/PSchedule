@@ -2353,6 +2353,8 @@
     }).filter((x) => { const k = `${x.when}|${x.title.replace(/\s+/g, "")}`; return seen.has(k) ? false : seen.add(k); }) // 여러 캘린더에 같은 일정이 있으면 한 번만
       .sort((a, b) => a.at.localeCompare(b.at));
   };
+  // PDF 제목이자 파일 이름: (일정공유) 운영지원TF_2026.12.28 ~ 2026.12.29
+  const shareTitle = (dates) => `(일정공유) 운영지원TF_${dates.map((d) => d.replaceAll("-", ".")).join(" ~ ")}`;
   // days: [{ date, groups: [{ keyword, rows }] }] → A4 세로 PDF
   async function sharePdf(days) {
     if (document.fonts?.ready) await document.fonts.ready;
@@ -2388,7 +2390,7 @@
     const dayHead = (d, more) => { g.fillStyle = "#14213d"; g.fillRect(M, y, W - 2 * M, 24); text(dateLabel(d, { year: true }) + (more ? " (이어서)" : ""), M + 10, y + 12.5, 12, 700, "#fff"); y += 34; };
     const groupHead = (k, n, more) => { text(k, M, y + 7, 11.5, 700, "#14213d"); const w = g.measureText(k).width; text(more ? "이어서" : `${n}건`, M + w + 6, y + 7.5, 9, 400, "#6b7285"); y += 18; g.fillStyle = "#c9cfdd"; g.fillRect(M, y, W - 2 * M, 0.8); y += 4; };
     newPage();
-    text("일정공유", M, y + 12, 24, 800, "#14213d");
+    text(shareTitle(days.map((d) => d.date)), M, y + 13, 17, 800, "#14213d");
     const now = new Date();
     text(`${ymd(now).replaceAll("-", ".")} ${pad(now.getHours())}:${pad(now.getMinutes())} 기준`, W - M, y + 16, 9, 400, "#6b7285", "right");
     y += 42;
@@ -2438,7 +2440,7 @@
         try {
           const got = await Promise.all(dates.map((d) => api(`/today-search?date=${d}`)));
           const blob = await sharePdf(got.map((r, i) => ({ date: dates[i], groups: r.groups.filter((x) => names.includes(x.keyword)).map((x) => ({ keyword: x.keyword, rows: shareRows(x.results) })) })));
-          saveBlob(blob, `일정공유_${dates.map((d) => d.replaceAll("-", "")).join("_")}.pdf`);
+          saveBlob(blob, `${shareTitle(dates)}.pdf`);
           closeDialog(); toast("일정공유 PDF를 만들었어요.");
         } catch (ex) { if (ex.status !== 401) showError(err, `PDF를 만들지 못했어요: ${ex.message}`); }
       });
