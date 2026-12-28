@@ -2353,7 +2353,7 @@
     }).filter((x) => { const k = `${x.when}|${x.title.replace(/\s+/g, "")}`; return seen.has(k) ? false : seen.add(k); }) // 여러 캘린더에 같은 일정이 있으면 한 번만
       .sort((a, b) => a.at.localeCompare(b.at));
   };
-  // PDF 에 보일 이름 (찾는 말은 그대로 '권구택')
+  // '이름으로 모아 보기'와 일정공유 PDF 에 보일 이름 (찾는 말은 그대로 '권구택')
   const SHARE_NAMES = { "권구택": "권구택 본부장 신부님" };
   const shareName = (k) => SHARE_NAMES[k] || k;
   // PDF 제목이자 파일 이름: (일정공유) 운영지원TF_2026.12.28 ~ 2026.12.29
@@ -2513,7 +2513,7 @@
         h("button", { class: "icon-btn icon-btn--xs", type: "button", "aria-label": "다음 날", title: "다음 날", html: ICON.right, onclick: () => moveDay(shiftYmd(findDay, 1)) }),
         findDay !== t0 ? h("button", { class: "btn btn--ghost btn--sm", type: "button", text: "오늘", onclick: () => moveDay(t0) }) : null
       ]);
-      const chip = (k, mine) => h("span", { class: "today-find__chip" + (mine ? " is-mine" : "") }, [k, mine ? h("button", { class: "icon-btn icon-btn--xs", type: "button", "aria-label": `${k} 빼기`, html: ICON.close, onclick: () => save(r.mine.filter((x) => x !== k)) }) : h("small", { text: "공통" })]);
+      const chip = (k, mine) => h("span", { class: "today-find__chip" + (mine ? " is-mine" : "") }, [shareName(k), mine ? h("button", { class: "icon-btn icon-btn--xs", type: "button", "aria-label": `${k} 빼기`, html: ICON.close, onclick: () => save(r.mine.filter((x) => x !== k)) }) : h("small", { text: "공통" })]);
       const row = (x) => {
         const key = x.ext ? `ext:${x.id}` : x.type === "task" ? `task:${x.id}` : x.type === "memo" ? (x.meetingId ? `event:${x.meetingId}` : `day:${x.date}`) : `event:${x.id}`;
         const kind = FIND_KINDS[x.type] || FIND_KINDS.event;
@@ -2575,7 +2575,7 @@
         open ? h("div", { class: "today-find__chips" }, [...r.common.map((k) => chip(k, false)), ...r.mine.map((k) => chip(k, true)), add]) : null,
         open ? h("div", { class: "today-find__chips today-find__chips--ex" }, [h("span", { class: "muted small", text: "제외" }), ...r.excludes.map(exChip), exAdd, h("span", { class: "muted small today-find__exhint", text: "이 말이 제목·내용에 들어간 일정·할 일·메모와 부재는 '이름으로 모아 보기'에서만 빼요. 나에게만 적용되고 다른 화면에는 그대로 보여요." })]) : null,
         open ? h("div", { class: "today-find__groups" }, r.groups.map((g) => { const { list, clashes } = withClashes(g.results); return h("div", { class: "today-find__group" + (clashes ? " has-clash" : "") }, [
-          h("h3", {}, [g.keyword, h("span", { class: "muted small", text: ` ${g.results.length}건${g.excluded ? ` (제외 ${g.excluded}${g.excludedAbsences ? `, 그중 부재 ${g.excludedAbsences}` : ""})` : ""}` }), clashes ? h("span", { class: "today-find__clashsum", text: `시간 겹침 ${clashes}건` }, list.some((x) => x.clash && isChanged(x)) ? h("span", { class: "today-find__chgsum", text: ` · 그중 변경 ${list.filter((x) => x.clash && isChanged(x)).length}건` }) : null) : null]),
+          h("h3", {}, [shareName(g.keyword), h("span", { class: "muted small", text: ` ${g.results.length}건${g.excluded ? ` (제외 ${g.excluded}${g.excludedAbsences ? `, 그중 부재 ${g.excludedAbsences}` : ""})` : ""}` }), clashes ? h("span", { class: "today-find__clashsum", text: `시간 겹침 ${clashes}건` }, list.some((x) => x.clash && isChanged(x)) ? h("span", { class: "today-find__chgsum", text: ` · 그중 변경 ${list.filter((x) => x.clash && isChanged(x)).length}건` }) : null) : null]),
           g.results.length ? h("ul", { class: "today-find__list" }, list.map((x) => row({ ...x, keyword: g.keyword }))) : h("p", { class: "muted small", text: g.excluded ? "제외어로 모두 빠졌어요." : "이 날 걸린 것이 없어요." })
         ]); })) : null,
         open && away.on ? awayBox() : null,
