@@ -2353,6 +2353,9 @@
     }).filter((x) => { const k = `${x.when}|${x.title.replace(/\s+/g, "")}`; return seen.has(k) ? false : seen.add(k); }) // 여러 캘린더에 같은 일정이 있으면 한 번만
       .sort((a, b) => a.at.localeCompare(b.at));
   };
+  // PDF 에 보일 이름 (찾는 말은 그대로 '권구택')
+  const SHARE_NAMES = { "권구택": "권구택 본부장 신부님" };
+  const shareName = (k) => SHARE_NAMES[k] || k;
   // PDF 제목이자 파일 이름: (일정공유) 운영지원TF_2026.12.28 ~ 2026.12.29
   const shareTitle = (dates) => `(일정공유) 운영지원TF_${dates.map((d) => d.replaceAll("-", ".")).join(" ~ ")}`;
   // days: [{ date, groups: [{ keyword, rows }] }] → A4 세로 PDF
@@ -2426,7 +2429,7 @@
     const ok = h("button", { class: "btn btn--primary", type: "submit", text: "PDF 받기" });
     const form = h("form", { class: "stack", novalidate: true }, [
       h("div", { class: "row2" }, [field("첫째 날", d1), field("다음 영업일", d2, "주말·공휴일은 건너뛰어요. 직접 바꿀 수도 있어요")]),
-      h("div", { class: "field" }, [h("span", { class: "field__label", text: "넣을 이름" }), ...picks.map((c) => h("label", { class: "check" }, [c, c.value]))]),
+      h("div", { class: "field" }, [h("span", { class: "field__label", text: "넣을 이름" }), ...picks.map((c) => h("label", { class: "check" }, [c, shareName(c.value)]))]),
       h("p", { class: "muted small", text: "일정·회의·구글 일정만 들어가요. 할 일과 메모는 빠지고, 부재는 사유 없이 이름만 나와요." }),
       err,
       h("div", { class: "actions" }, [h("button", { class: "btn btn--ghost", type: "button", text: "취소", "data-close": true }), ok])
@@ -2439,7 +2442,7 @@
       busy(ok, async () => {
         try {
           const got = await Promise.all(dates.map((d) => api(`/today-search?date=${d}`)));
-          const blob = await sharePdf(got.map((r, i) => ({ date: dates[i], groups: r.groups.filter((x) => names.includes(x.keyword)).map((x) => ({ keyword: x.keyword, rows: shareRows(x.results) })) })));
+          const blob = await sharePdf(got.map((r, i) => ({ date: dates[i], groups: r.groups.filter((x) => names.includes(x.keyword)).map((x) => ({ keyword: shareName(x.keyword), rows: shareRows(x.results) })) })));
           saveBlob(blob, `${shareTitle(dates)}.pdf`);
           closeDialog(); toast("일정공유 PDF를 만들었어요.");
         } catch (ex) { if (ex.status !== 401) showError(err, `PDF를 만들지 못했어요: ${ex.message}`); }
